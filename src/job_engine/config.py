@@ -55,6 +55,20 @@ class Settings(BaseSettings):
     max_posting_age_days: int | None = Field(default=45, alias="MAX_POSTING_AGE_DAYS")
     require_remote: bool = Field(default=True, alias="REQUIRE_REMOTE")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    llm_provider: str = Field(default="mock", alias="LLM_PROVIDER")
+    llm_default_model: str = Field(default="mock-economy", alias="LLM_DEFAULT_MODEL")
+    llm_timeout_seconds: float = Field(default=30.0, alias="LLM_TIMEOUT_SECONDS")
+    llm_max_attempts: int = Field(default=3, alias="LLM_MAX_ATTEMPTS")
+    llm_mock_latency_ms: float = Field(default=0.0, alias="LLM_MOCK_LATENCY_MS")
+    openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
+    anthropic_api_key: str | None = Field(default=None, alias="ANTHROPIC_API_KEY")
+
+    @field_validator("openai_api_key", "anthropic_api_key", mode="before")
+    @classmethod
+    def empty_optional_secret(cls, value: object) -> object:
+        if value == "":
+            return None
+        return value
 
     @field_validator(
         "greenhouse_board_tokens",
