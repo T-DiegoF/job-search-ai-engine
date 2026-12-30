@@ -1,0 +1,53 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "ashby-worldwide-1",
+      "title": "Platform Engineer",
+      "department": "Engineering",
+      "team": "Infrastructure",
+      "employmentType": "FullTime",
+      "location": "Remote - Worldwide",
+      "secondaryLocations": [],
+      "publishedAt": "2026-12-15T10:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/fixture/ashby-worldwide-1",
+      "applyUrl": "https://jobs.ashbyhq.com/fixture/ashby-worldwide-1/application",
+      "descriptionPlain": "Fully remote worldwide. English B1 / intermediate is enough. Technical reading of docs. Team of 60 employees."
+    },
+    {
+      "id": "ashby-eu-2",
+      "title": "Senior Fullstack Engineer",
+      "department": "Product",
+      "team": "Engineering",
+      "employmentType": "FullTime",
+      "location": "Europe",
+      "secondaryLocations": [],
+      "publishedAt": "2026-12-12T10:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/fixture/ashby-eu-2",
+      "applyUrl": "https://jobs.ashbyhq.com/fixture/ashby-eu-2/application",
+      "descriptionPlain": "Remote within Europe. C1 English required. Must reside in the EU."
+    },
+    {
+      "id": "ashby-unlisted-3",
+      "title": "Hidden Role",
+      "department": "Product",
+      "team": "Engineering",
+      "employmentType": "FullTime",
+      "location": "Remote",
+      "secondaryLocations": [],
+      "publishedAt": "2026-12-12T10:00:00.000+00:00",
+      "isListed": false,
+      "isRemote": true,
+      "workplaceType": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/fixture/ashby-unlisted-3",
+      "applyUrl": "https://jobs.ashbyhq.com/fixture/ashby-unlisted-3/application",
+      "descriptionPlain": "This unlisted posting must be ignored by the connector."
+    }
+  ]
+}

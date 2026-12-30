@@ -1,0 +1,50 @@
+{
+  "jobs": [
+    {
+      "id": 101,
+      "internal_job_id": 1001,
+      "title": "Backend Engineer Python",
+      "updated_at": "2026-12-20T12:00:00-03:00",
+      "first_published": "2026-12-18T09:00:00-03:00",
+      "absolute_url": "https://boards.greenhouse.io/andeslabs/jobs/101",
+      "company_name": "Andes Labs",
+      "language": "es",
+      "location": { "name": "Remote, LATAM" },
+      "content": "&lt;p&gt;Buscamos Backend Engineer para trabajo 100% remoto desde Argentina o LATAM. Inglés intermedio o lectura técnica. Empresa de 80 empleados. Stack: Python, FastAPI, Postgres.&lt;/p&gt;",
+      "departments": [{ "id": 1, "name": "Engineering" }],
+      "offices": [{ "id": 2, "name": "LATAM" }],
+      "metadata": []
+    },
+    {
+      "id": 102,
+      "internal_job_id": 1002,
+      "title": "Staff Software Engineer",
+      "updated_at": "2026-12-21T12:00:00-05:00",
+      "first_published": "2026-12-19T09:00:00-05:00",
+      "absolute_url": "https://boards.greenhouse.io/andeslabs/jobs/102",
+      "company_name": "Northstar Cloud",
+      "language": "en",
+      "location": { "name": "Remote, United States" },
+      "content": "&lt;p&gt;Fully remote within the United States. Must be authorized to work in the United States. Fluent English required. Compensation competitive.&lt;/p&gt;",
+      "departments": [{ "id": 1, "name": "Engineering" }],
+      "offices": [{ "id": 3, "name": "United States" }],
+      "metadata": []
+    },
+    {
+      "id": 103,
+      "internal_job_id": 1003,
+      "title": "Office Coordinator",
+      "updated_at": "2026-12-10T12:00:00-03:00",
+      "first_published": "2026-12-10T09:00:00-03:00",
+      "absolute_url": "https://boards.greenhouse.io/andeslabs/jobs/103",
+      "company_name": "Andes Labs",
+      "language": "es",
+      "location": { "name": "Buenos Aires, Argentina" },
+      "content": "&lt;p&gt;Trabajo presencial en oficina de Buenos Aires. Modalidad híbrida tres días a la semana.&lt;/p&gt;",
+      "departments": [{ "id": 4, "name": "Operations" }],
+      "offices": [{ "id": 5, "name": "Buenos Aires" }],
+      "metadata": []
+    }
+  ],
+  "meta": { "total": 3 }
+}
