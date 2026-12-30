@@ -149,7 +149,7 @@ def test_ui_renders_required_html_and_safe_dom(api_client: TestClient) -> None:
     html = page.text
     assert "<!DOCTYPE html>" in html
     assert '<html lang="en">' in html
-    assert "<title>Job Search Approval Dashboard</title>" in html
+    assert "<title>Job Search AI Engine</title>" in html
     script = api_client.get("/ui/app.js")
     assert script.status_code == 200
     assert "textContent" in script.text
