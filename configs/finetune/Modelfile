@@ -1,0 +1,19 @@
+# Ollama Modelfile for a quantized 3B job-triage model.
+# Build with: ollama create job-triage -f configs/finetune/Modelfile
+# Serve with: ollama serve
+# OpenAI-compatible endpoint: http://localhost:11434/v1
+
+FROM qwen2.5:3b-instruct-q4_K_M
+
+PARAMETER temperature 0
+PARAMETER num_ctx 4096
+PARAMETER stop "<|im_end|>"
+
+SYSTEM """
+Classify the job posting as strong_fit, review, or reject_hard_filter.
+reject_hard_filter means C1/fluent English, non-remote work, company size above 200,
+or residency locked outside LATAM. strong_fit means a remote LATAM backend role
+using Node.js, NestJS, TypeScript, Python, or AWS with English at or below B1.
+review means the posting passed hard filters but the stack or role is only adjacent.
+Reply with the label only.
+"""

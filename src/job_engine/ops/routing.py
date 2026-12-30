@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from job_engine.domain.models import JobPosting
+from job_engine.finetune.classifier import JobTriageClassifier
+from job_engine.finetune.models import ClassificationResult
 from job_engine.llm.errors import LLMError
 from job_engine.llm.models import LLMRequest, LLMResponse
 from job_engine.llm.protocol import LLMProvider
@@ -115,13 +118,17 @@ class ModelRouter:
         *,
         primary: LLMProvider,
         fallback: LLMProvider | None = None,
+        triage_classifier: JobTriageClassifier | None = None,
     ) -> None:
         self._registry = registry
         self._primary = primary
         self._fallback = fallback
+        self._triage_classifier = triage_classifier
         self.fallback_count = 0
         self.retirement_count = 0
         self.primary_failures = 0
+        self.triage_local_count = 0
+        self.triage_escalation_count = 0
 
     @property
     def registry(self) -> ModelRegistry:
@@ -149,6 +156,21 @@ class ModelRouter:
         decision = self.decide(request)
         routed = request.model_copy(update={"model": decision.resolved_model})
         return routed, decision
+
+    def attach_triage_classifier(self, classifier: JobTriageClassifier) -> None:
+        """Send high-volume first-pass triage to the distilled local classifier."""
+        self._triage_classifier = classifier
+
+    def triage_posting(self, job: JobPosting) -> ClassificationResult | None:
+        """Run the local classifier when attached. Escalate review or low confidence."""
+        if self._triage_classifier is None:
+            return None
+        result = self._triage_classifier.classify_posting(job)
+        if result.escalate:
+            self.triage_escalation_count += 1
+        else:
+            self.triage_local_count += 1
+        return result
 
     async def complete(
         self,

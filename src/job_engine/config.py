@@ -92,8 +92,23 @@ class Settings(BaseSettings):
         default=None,
         alias="OTEL_EXPORTER_OTLP_ENDPOINT",
     )
+    local_llm_base_url: str | None = Field(default=None, alias="LOCAL_LLM_BASE_URL")
+    local_llm_model: str = Field(default="llama-3.2-3b", alias="LOCAL_LLM_MODEL")
+    local_llm_quantization: str = Field(default="Q4_K_M", alias="LOCAL_LLM_QUANTIZATION")
+    local_llm_api_key: str | None = Field(default=None, alias="LOCAL_LLM_API_KEY")
+    local_llm_amortized_usd_per_1k: Decimal = Field(
+        default=Decimal("0"),
+        alias="LOCAL_LLM_AMORTIZED_USD_PER_1K",
+    )
 
-    @field_validator("openai_api_key", "anthropic_api_key", "mcp_auth_token", mode="before")
+    @field_validator(
+        "openai_api_key",
+        "anthropic_api_key",
+        "mcp_auth_token",
+        "local_llm_api_key",
+        "local_llm_base_url",
+        mode="before",
+    )
     @classmethod
     def empty_optional_secret(cls, value: object) -> object:
         if value == "":

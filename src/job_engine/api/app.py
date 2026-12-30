@@ -59,6 +59,9 @@ from job_engine.evals.runner import DEFAULT_EVAL_PROMPT_ID, run_evals
 from job_engine.extract.pipeline import JobCardExtractor
 from job_engine.extract.service import ExtractionService, ExtractRunReport
 from job_engine.filters.engine import HardFilterEngine, default_profile
+from job_engine.finetune.adhoc import posting_from_text
+from job_engine.finetune.benchmark import get_triage_runtime, run_finetune_benchmark
+from job_engine.finetune.models import ClassificationResult, FinetuneBenchmarkReport
 from job_engine.ingest.factory import build_connectors
 from job_engine.ingest.pipeline import IngestPipeline
 from job_engine.llm.client import InstrumentedLLMClient
@@ -220,6 +223,16 @@ class InterviewStartRequest(BaseModel):
     include_audio: bool = True
 
 
+class FinetuneClassifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description_raw: str
+    location: str | None = None
+    company_name: str = "Unknown"
+    external_id: str = "adhoc"
+
+
 class InterviewTurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -374,6 +387,7 @@ def create_app(
         pool_for_ops = pool if settings.database_url and repository is None else None
         app.state.ops = build_ops_runtime(pool_for_ops, guards_enabled=True)
         app.state.last_soak = None
+        app.state.latest_finetune = None
         logger.info("api_started", storage="postgres" if settings.database_url else "memory")
         try:
             yield
@@ -397,8 +411,9 @@ def create_app(
             "Module 6 company research, Module 7 stateless MCP, "
             "Module 8 durable daily orchestration, "
             "Module 9 multimodal ingest plus voice interviews, "
-            "Module 10 OWASP LLM security guards plus red-team evaluation, and "
-            "Module 11 production observability, routing, caching, and alerts."
+            "Module 10 OWASP LLM security guards plus red-team evaluation, "
+            "Module 11 production observability, routing, caching, and alerts, and "
+            "Module 12 open-model local inference plus distilled job triage."
         ),
         lifespan=lifespan,
     )
@@ -830,6 +845,24 @@ def create_app(
         pool = getattr(app.state, "pool", None)
         app.state.ops = build_ops_runtime(pool, guards_enabled=True)
         return report
+
+    @app.post("/finetune/benchmark")
+    async def finetune_benchmark() -> FinetuneBenchmarkReport:
+        report = await run_finetune_benchmark(settings=settings)
+        app.state.latest_finetune = report
+        return report
+
+    @app.post("/finetune/classify")
+    async def finetune_classify(payload: FinetuneClassifyRequest) -> ClassificationResult:
+        classifier, _bundle = get_triage_runtime().ensure_trained()
+        job = posting_from_text(
+            title=payload.title,
+            description_raw=payload.description_raw,
+            location=payload.location,
+            company_name=payload.company_name,
+            external_id=payload.external_id,
+        )
+        return classifier.classify_posting(job)
 
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:

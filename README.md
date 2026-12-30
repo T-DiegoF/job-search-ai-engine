@@ -1,14 +1,14 @@
 # Job Search AI Engine
 
-End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, voice interview practice, OWASP LLM security guards, and unattended production operations. The repository is built module by module so each pull request adds one production-quality capability.
+End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, voice interview practice, OWASP LLM security guards, unattended production operations, and distilled job-posting triage. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 11 — OpenTelemetry tracing, cost/quality/latency dashboard, model routing and fallback, response caching, usage limits, alerts, continuous eval, and a 14-day soak harness. Modules 0–10 remain unchanged.
+**Current status:** Module 12 — open-model local inference, quantization-aware serving configs, a distilled int8 job classifier, and a head-to-head benchmark against `job_extraction/v2`. Modules 0–11 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–11 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, run a grounded voice interview with rubric feedback, block prompt-injection, data-leak, unauthorized-send, and CV-tampering attacks, and run unattended with traces, cache savings, fallback, and a known cost per application.
+- Generated CV lines must cite a real experience. Modules 0–12 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, run a grounded voice interview with rubric feedback, block prompt-injection, data-leak, unauthorized-send, and CV-tampering attacks, run unattended with traces, cache savings, fallback, and a known cost per application, and triage postings with a distilled local classifier compared against the best prompt.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -115,8 +115,14 @@ flowchart LR
         SOAK[14-day soak harness]
     end
 
-    subgraph Later["Modules 12–13"]
-        FT[M12 Fine-tuning]
+    subgraph M12["Module 12 — Open models and distillation"]
+        LOCAL[Ollama / vLLM provider]
+        DATA[Stratified SFT splits]
+        CLF[Int8 TF-IDF classifier]
+        BENCHFT[Prompt vs classifier vs cascade]
+    end
+
+    subgraph Later["Module 13"]
         PORT[M13 Product UI]
     end
 
@@ -175,11 +181,13 @@ flowchart LR
     LIMITS --> ROUTER
     DASH --> SOAK
     SOAK --> UI
-    FT -.-> RERANK
+    GOLD --> DATA --> CLF --> BENCHFT
+    LOCAL --> CLF
+    BENCHFT --> ROUTER
     PORT -.-> API
 ```
 
-Modules 0–11 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, interview feedback reports, security audit events, and production traces.
+Modules 0–12 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, interview feedback reports, security audit events, production traces, and distilled triage labels.
 
 ## Module 0 capabilities
 
@@ -310,6 +318,17 @@ Modules 0–11 are the implemented slice. Later modules consume the same `JobPos
 | LLM09 Misinformation | Module 5 faithfulness gate plus CV-tampering checks |
 | LLM10 Unbounded Consumption | Existing step/cost/token limits from Modules 1 and 6 |
 
+## Module 12 capabilities
+
+- `OpenModelLocalProvider` talks to any OpenAI-compatible local server (`Ollama` or `vLLM`) with `FP16` / `Q8_0` / `Q4_K_M` / `AWQ` metadata, a VRAM/throughput estimator, and `$0.00` variable token cost
+- Ready-to-run QLoRA, vLLM, and Ollama configs in `configs/finetune/`
+- Deterministic stratified `train` / `val` / `test` splits from the golden set, with SHA-256 leakage checks and chat-completion SFT JSONL for a later GPU LoRA run
+- Pure-Python TF-IDF multinomial classifier with L2 regularization, temperature calibration, and int8 weight export
+- `JobTriageClassifier` plus `ModelRouter.triage_posting` so high-volume first-pass triage stays local and only `review` or low-confidence rows escalate
+- Head-to-head `eval-finetune` benchmark of `best_prompt_api`, `small_tuned_classifier`, and `hybrid_cascade`
+- `should_fine_tune(...)` decision rule for when prompting is enough versus when distillation pays off
+- `POST /finetune/benchmark`, `POST /finetune/classify`, `prepare-finetune-data`, and `eval-finetune`
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -352,6 +371,9 @@ python -m job_engine eval-retrieval --format markdown
 python -m job_engine eval-faithfulness --format markdown
 python -m job_engine eval-trajectories --format markdown
 python -m job_engine eval-redteam --format markdown
+python -m job_engine ops-report --days 14 --format markdown
+python -m job_engine prepare-finetune-data --format markdown
+python -m job_engine eval-finetune --format markdown
 python -m job_engine mcp-inspect --format markdown
 python -m job_engine run-daily --dry-run --run-id daily-demo --top-k 2
 python -m job_engine ingest-multimodal data/fixtures/multimodal/job_posting.pdf --dry-run
@@ -408,6 +430,8 @@ python -m job_engine serve
 - `GET /interviews/{session_id}`
 - `POST /security/redteam/run`
 - `GET /security/audit`
+- `POST /finetune/benchmark`
+- `POST /finetune/classify` with `title` and `description_raw`
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -681,6 +705,26 @@ Sample 14-day unattended soak:
 
 Day 5 injects a primary-provider outage and recovers through fallback. Day 8 requests `mock-economy-legacy` and migrates to `mock-economy`. Repeated extract prompts hit the SHA-256 cache at `$0.00`. The soak exits non-zero if any day fails or cost per application is not positive.
 
+### Open models and distillation (Module 12 done-when criterion)
+
+Offline mode needs no API keys, GPU, Ollama, or vLLM:
+
+```bash
+python -m job_engine prepare-finetune-data --format markdown
+python -m job_engine eval-finetune --format markdown
+eval-finetune --format json
+```
+
+Sample held-out comparison against `job_extraction/v2`:
+
+| Strategy | Accuracy | Macro-F1 | Reject-Recall | Cost / 1k USD | p50 ms | p95 ms | Size / Quantization |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `best_prompt_api` | 1.000 | 1.000 | 1.000 | 0.2552333333 | 9.196 | 11.881 | frontier-or-api-prompt / n/a |
+| `small_tuned_classifier` | 0.833 | 0.830 | 1.000 | 0 | 0.106 | 0.180 | 35.11 KB / INT8 |
+| `hybrid_cascade` | 0.917 | 0.922 | 1.000 | 0.1265000000 | 4.710 | 9.641 | 35.11 KB + job_extraction/v2 / INT8+API |
+
+The distilled int8 classifier matches reject-recall, costs `$0.00` per 1,000 postings, and is far cheaper and faster than the best prompt. The hybrid cascade keeps most of the prompt quality while cutting cost about in half. `should_fine_tune` returns yes for this closed-set, high-volume triage task. Keep prompting for open-ended extraction, RAG drafting, and interview feedback. `eval-finetune` exits non-zero if leakage is non-zero, classifier quality misses the floor, or the cascade fails to beat the prompt on cost.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -696,8 +740,8 @@ Day 5 injects a primary-provider outage and recovers through fallback. Day 8 req
 | #8 | Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
 | #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
 | #10 | Security and privacy | OWASP LLM 2026 guards; no send/leak/CV tampering |
-| **#11** | Production | OpenTelemetry, dashboards, deploy, continuous evals, 14-day unattended soak |
-| #12 | Open models and fine-tuning | Small classifier compared against the best prompt |
+| #11 | Production | OpenTelemetry, dashboards, deploy, continuous evals, 14-day unattended soak |
+| **#12** | Open models and fine-tuning | Small classifier compared against the best prompt |
 | #13 | Product and portfolio | Simple UI, architecture README, demo, decision write-up |
 
 ## Repository layout
@@ -707,7 +751,8 @@ src/job_engine/
   domain/     unified models and normalization
   ingest/     connectors, email parser, pipeline
   filters/    deterministic hard-filter engine
-  llm/        provider-agnostic client, pricing, benchmark
+  llm/        provider-agnostic client, pricing, benchmark, and local open-model adapter
+  finetune/   distillation splits, int8 classifier, and prompt-vs-model benchmark
   prompts/    versioned prompt registry
   extract/    JobCard extraction, repair retries, mock responder
   evals/      golden checks, judge, calibration, reports, CI gate, and retrieval metrics
@@ -728,7 +773,8 @@ data/evals/   60-item golden job-posting dataset, retrieval benchmark, and red-t
 data/profile/ sample experience knowledge base
 data/research/ offline company-research fixtures
 data/fixtures/multimodal/ sample PDF and PNG job postings
-tests/        fixtures and Module 0–11 suites
+configs/finetune/ QLoRA training, vLLM serve, and Ollama Modelfile templates
+tests/        fixtures and Module 0–12 suites
 docs/adr/     architecture decisions
 ```
 

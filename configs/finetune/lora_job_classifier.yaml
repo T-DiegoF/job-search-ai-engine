@@ -1,0 +1,55 @@
+# QLoRA / LoRA SFT recipe for a 3B-8B open model.
+# This file is a ready-to-run training config for PEFT + TRL or Axolotl.
+# CI never downloads PyTorch or CUDA weights; train locally when a GPU is available.
+
+model_name_or_path: Qwen/Qwen2.5-3B-Instruct
+# Alternative: meta-llama/Llama-3.2-3B-Instruct
+trust_remote_code: false
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: nf4
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: bfloat16
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  bias: none
+  task_type: CAUSAL_LM
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+dataset:
+  train_file: .job_engine/finetune/train.sft.jsonl
+  eval_file: .job_engine/finetune/val.sft.jsonl
+  format: chat_completion
+  label_field: label
+  max_seq_length: 1024
+
+training:
+  output_dir: .job_engine/finetune/qlora-job-classifier
+  num_train_epochs: 3
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 8
+  learning_rate: 0.0002
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.03
+  logging_steps: 10
+  eval_strategy: epoch
+  save_strategy: epoch
+  bf16: true
+  seed: 12
+  report_to: none
+
+labels:
+  - strong_fit
+  - review
+  - reject_hard_filter

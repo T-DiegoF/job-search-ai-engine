@@ -6,6 +6,12 @@ from job_engine.config import Settings
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.errors import LLMError, LLMErrorType
+from job_engine.llm.local_provider import (
+    LocalServerKind,
+    OpenModelLocalProvider,
+    QuantizationFormat,
+    default_base_url,
+)
 from job_engine.llm.protocol import LLMProvider
 from job_engine.llm.providers.anthropic import AnthropicProvider
 from job_engine.llm.providers.mock import MockLLMProvider
@@ -31,7 +37,35 @@ def build_provider(settings: Settings, *, mode: str | None = None) -> LLMProvide
             settings.anthropic_api_key,
             timeout_seconds=settings.llm_timeout_seconds,
         )
+    if provider_name in {"local", "ollama", "vllm", "local-open-model"}:
+        server_kind: LocalServerKind = "vllm" if provider_name == "vllm" else "ollama"
+        return OpenModelLocalProvider(
+            base_url=settings.local_llm_base_url or default_base_url(server_kind),
+            model=settings.local_llm_model,
+            quantization=_local_quantization(settings.local_llm_quantization),
+            api_key=settings.local_llm_api_key or "local-open-model",
+            timeout_seconds=settings.llm_timeout_seconds,
+            server_kind=server_kind,
+            amortized_gpu_usd_per_1k=settings.local_llm_amortized_usd_per_1k,
+        )
     raise LLMError(LLMErrorType.INVALID_REQUEST, f"Unknown LLM provider '{provider_name}'")
+
+
+def _local_quantization(value: str) -> QuantizationFormat:
+    allowed: dict[str, QuantizationFormat] = {
+        "FP16": "FP16",
+        "Q8_0": "Q8_0",
+        "Q4_K_M": "Q4_K_M",
+        "AWQ": "AWQ",
+    }
+    try:
+        return allowed[value]
+    except KeyError as exc:
+        known = ", ".join(allowed)
+        raise LLMError(
+            LLMErrorType.INVALID_REQUEST,
+            f"Unknown local quantization '{value}'. Known: {known}",
+        ) from exc
 
 
 def build_llm_client(

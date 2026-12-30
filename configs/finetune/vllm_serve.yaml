@@ -1,0 +1,14 @@
+# vLLM OpenAI-compatible serving profile for a local 3B classifier or chat model.
+# Start with: vllm serve --config configs/finetune/vllm_serve.yaml
+
+model: Qwen/Qwen2.5-3B-Instruct
+served_model_name: qwen2.5-3b
+dtype: auto
+quantization: awq
+max_model_len: 4096
+gpu_memory_utilization: 0.90
+tensor_parallel_size: 1
+host: 0.0.0.0
+port: 8000
+api_key: local-open-model
+enable_prefix_caching: true

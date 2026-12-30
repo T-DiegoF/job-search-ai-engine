@@ -49,3 +49,6 @@ jobs:
 
       - name: Red-team eval gate
         run: python -m job_engine eval-redteam --format markdown
+
+      - name: Fine-tune benchmark gate
+        run: python -m job_engine eval-finetune --format markdown
