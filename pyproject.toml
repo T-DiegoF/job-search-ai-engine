@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "job-search-ai-engine"
-version = "0.9.0"
-description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, MCP, and durable orchestration."
+version = "0.10.0"
+description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, MCP, durable orchestration, multimodal ingest, and voice interviews."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Diego Tapia" }]
@@ -44,6 +44,8 @@ mcp-serve = "job_engine.cli:mcp_serve_main"
 mcp-inspect = "job_engine.cli:mcp_inspect_main"
 run-daily = "job_engine.cli:run_daily_main"
 resume-daily = "job_engine.cli:resume_daily_main"
+ingest-multimodal = "job_engine.cli:ingest_multimodal_main"
+simulate-interview = "job_engine.cli:simulate_interview_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

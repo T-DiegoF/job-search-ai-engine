@@ -3,6 +3,9 @@ const state = {
   selectedJobId: null,
   selectedPackage: null,
   workflowRunId: null,
+  multimodalJobId: null,
+  interviewSessionId: null,
+  interviewQuestionCount: 0,
 };
 
 const jobsStatus = document.getElementById("jobs-status");
@@ -15,6 +18,10 @@ const generateButton = document.getElementById("generate-package");
 const decisionForm = document.getElementById("decision-form");
 const decisionNote = document.getElementById("decision-note");
 const workflowStatus = document.getElementById("workflow-status");
+const multimodalStatus = document.getElementById("multimodal-status");
+const interviewDetail = document.getElementById("interview-detail");
+const startInterviewButton = document.getElementById("start-interview");
+const finishInterviewButton = document.getElementById("finish-interview");
 
 function setText(element, value) {
   element.textContent = value == null ? "" : String(value);
@@ -403,6 +410,102 @@ decisionForm.addEventListener("submit", (event) => {
   if (decision === "approve" || decision === "reject") {
     submitDecision(decision).catch((error) => setText(packageDetail, error.message));
   }
+});
+
+async function ingestFixture(fixturePath) {
+  setText(multimodalStatus, `Ingesting ${fixturePath}...`);
+  const payload = await readJson(
+    await fetch("/multimodal/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fixture_path: fixturePath, vision_detail: "low" }),
+    })
+  );
+  state.multimodalJobId = payload.job_posting_id;
+  startInterviewButton.disabled = false;
+  setText(
+    multimodalStatus,
+    `${payload.job.title} at ${payload.job.company_name} · ${payload.extraction_mode} · ` +
+      `filters ${payload.filter_result.passed ? "passed" : "rejected"} · ` +
+      `cost ${Number(payload.estimated_cost_usd).toFixed(10)}`
+  );
+}
+
+async function startInterview() {
+  if (!state.multimodalJobId) {
+    setText(multimodalStatus, "Ingest a sample posting before starting the interview.");
+    return;
+  }
+  const started = await readJson(
+    await fetch("/interviews/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_id: state.multimodalJobId, include_audio: true }),
+    })
+  );
+  state.interviewSessionId = started.session_id;
+  state.interviewQuestionCount = 0;
+  finishInterviewButton.disabled = false;
+  const answers = [
+    "I owned the NestJS wallet API and sustained 12000 TPS with 40ms p99.",
+    "I used Python, Django, PostgreSQL, and later NestJS services in production.",
+    "The settlement pipeline processed 3.2 million events per day on SQS.",
+    "I would keep ledger journals consistent in PostgreSQL and fan out work on queues.",
+    "I added a Redis rate limiter after a payroll spike.",
+  ];
+  const lines = [`Session ${started.session_id}`, `Q1: ${started.question}`];
+  for (const answer of answers) {
+    const turn = await readJson(
+      await fetch(`/interviews/${started.session_id}/turn`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transcript: answer, include_audio: true }),
+      })
+    );
+    state.interviewQuestionCount += 1;
+    lines.push(`A${state.interviewQuestionCount}: ${turn.transcript}`);
+    lines.push(
+      `Latency ms STT/LLM/TTS/total: ${turn.latency.stt_latency_ms}/` +
+        `${turn.latency.llm_latency_ms}/${turn.latency.tts_latency_ms}/` +
+        `${turn.latency.total_turn_latency_ms} · cost ${turn.latency.cumulative_cost_usd}`
+    );
+    lines.push(`Interviewer: ${turn.interviewer_text}`);
+    if (turn.done) {
+      break;
+    }
+  }
+  interviewDetail.classList.remove("empty");
+  setText(interviewDetail, lines.join("\n"));
+}
+
+async function finishInterview() {
+  if (!state.interviewSessionId) {
+    setText(interviewDetail, "Start an interview before requesting feedback.");
+    return;
+  }
+  const feedback = await readJson(
+    await fetch(`/interviews/${state.interviewSessionId}/finish`, { method: "POST" })
+  );
+  interviewDetail.classList.remove("empty");
+  setText(
+    interviewDetail,
+    `Score ${feedback.overall_score} · ${feedback.hiring_signal}\n` +
+      `${feedback.summary}\nStrengths: ${feedback.strengths.join("; ")}\n` +
+      `Gaps: ${feedback.gaps_to_address.join("; ")}`
+  );
+}
+
+document.getElementById("ingest-pdf").addEventListener("click", () => {
+  ingestFixture("job_posting.pdf").catch((error) => setText(multimodalStatus, error.message));
+});
+document.getElementById("ingest-png").addEventListener("click", () => {
+  ingestFixture("job_posting.png").catch((error) => setText(multimodalStatus, error.message));
+});
+startInterviewButton.addEventListener("click", () => {
+  startInterview().catch((error) => setText(interviewDetail, error.message));
+});
+finishInterviewButton.addEventListener("click", () => {
+  finishInterview().catch((error) => setText(interviewDetail, error.message));
 });
 
 loadRankedJobs().catch((error) => setText(jobsStatus, error.message));

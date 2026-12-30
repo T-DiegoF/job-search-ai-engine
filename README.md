@@ -1,14 +1,14 @@
 # Job Search AI Engine
 
-End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, and a durable daily pipeline. The repository is built module by module so each pull request adds one production-quality capability.
+End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, and voice interview practice. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 8 — durable state-graph orchestration, persistent checkpointing, crash/resume idempotency, and a human-in-the-loop daily pipeline. Modules 0–7 remain unchanged.
+**Current status:** Module 9 — PDF/image job-posting reader and a voice interview simulator with structured rubric feedback. Modules 0–8 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–8 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, and resume the daily pipeline without repeating completed LLM spend.
+- Generated CV lines must cite a real experience. Modules 0–9 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, and run a grounded voice interview with rubric feedback.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -91,8 +91,14 @@ flowchart LR
         HITL[Human approval interrupt]
     end
 
-    subgraph Later["Modules 9–13"]
-        MM[M9 Multimodal / voice]
+    subgraph M9["Module 9 — Multimodal and voice"]
+        PDF[PDF / image posting]
+        VISION[Vision + PDF text]
+        VOICE[STT + LLM + TTS cascade]
+        RUBRIC[InterviewFeedbackReport]
+    end
+
+    subgraph Later["Modules 10–13"]
         SEC[M10 Security]
         PROD[M11 Production]
         FT[M12 Fine-tuning]
@@ -135,14 +141,17 @@ flowchart LR
     QUEUE --> DAILY
     DAILY --> HITL
     HITL --> UI
-    MM -.-> EXT
+    PDF --> VISION --> NORM
+    VISION --> EXT
+    VOICE --> RUBRIC
+    RUBRIC --> UI
     SEC -.-> DAILY
     PROD -.-> API
     FT -.-> RERANK
     PORT -.-> API
 ```
 
-Modules 0–8 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, and durable daily-run checkpoints.
+Modules 0–9 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, and interview feedback reports.
 
 ## Module 0 capabilities
 
@@ -238,6 +247,18 @@ Modules 0–8 are the implemented slice. Later modules consume the same `JobPost
 - `POST /workflows/daily/start`, `GET /workflows/{run_id}`, `POST /workflows/{run_id}/resume`
 - `run-daily` (`--run-id`, `--crash-after-node`, `--crash-after-research-items`) and `resume-daily --run-id`
 
+## Module 9 capabilities
+
+- `VisionProvider` protocol with `OpenAIVisionProvider` and offline `MockVisionProvider`
+- Native PDF text extraction with `extraction_mode="pdf_text"`, falling back to `vision_ocr` for scanned PDFs and screenshots
+- Magic-byte and size validation for PDF, PNG, JPEG, and WEBP, plus confined CLI/API paths
+- Low vs high vision detail-tier token and USD accounting on the Module 1 telemetry ledger
+- Normalized `JobPosting` records (`multimodal_pdf` / `multimodal_image`) that reuse hard filters and `JobCardExtractor`
+- `STTProvider` / `TTSProvider` protocols with OpenAI-compatible HTTP adapters and WAV mocks built on `wave`/`struct`
+- Multi-turn `InterviewSimulator` with text or WAV answers, barge-in metadata, and per-turn latency/cost
+- Structured `InterviewFeedbackReport` with scores, critiques, KB-grounded suggestions, and `hiring_signal`
+- `interview_sessions` / `interview_turns` persistence, FastAPI interview routes, `ingest-multimodal`, and `simulate-interview`
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -281,6 +302,8 @@ python -m job_engine eval-faithfulness --format markdown
 python -m job_engine eval-trajectories --format markdown
 python -m job_engine mcp-inspect --format markdown
 python -m job_engine run-daily --dry-run --run-id daily-demo --top-k 2
+python -m job_engine ingest-multimodal data/fixtures/multimodal/job_posting.pdf --dry-run
+python -m job_engine simulate-interview --job-id multimodal_pdf:job_posting --scripted --dry-run
 ```
 
 ### Live board ingestion
@@ -326,6 +349,11 @@ python -m job_engine serve
 - `POST /workflows/daily/start` with optional `run_id`, `mode`, and `top_k`
 - `GET /workflows/{run_id}`
 - `POST /workflows/{run_id}/resume` with optional `approvals`
+- `POST /multimodal/ingest` with `fixture_path` or `filename` plus `content_base64`
+- `POST /interviews/start` with `job_id`
+- `POST /interviews/{session_id}/turn` with `transcript` or `audio_wav_base64`
+- `POST /interviews/{session_id}/finish`
+- `GET /interviews/{session_id}`
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -523,6 +551,18 @@ python -m job_engine resume-daily --dry-run --run-id daily-crash
 
 A fixture run with `top_k=2` performs 21 LLM calls and spends `0.0047593000` USD before pausing at `awaiting_approval`. Crashing after the first researched company records 13 calls and `0.0029099000` USD. Resume finishes the remaining company and drafts, still totaling 21 calls and the same spend. Human approve/reject decisions plus a second resume reach `completed` with **zero** extra LLM calls. The pipeline never sends an application.
 
+### Multimodal ingest and voice interview (Module 9 done-when criterion)
+
+Offline fixture mode needs no API keys:
+
+```bash
+python -m job_engine ingest-multimodal data/fixtures/multimodal/job_posting.pdf --dry-run
+python -m job_engine ingest-multimodal data/fixtures/multimodal/job_posting.png --dry-run --vision-detail low
+python -m job_engine simulate-interview --job-id multimodal_pdf:job_posting --scripted --dry-run
+```
+
+The PDF fixture uses native text (`extraction_mode="pdf_text"`) and spends no vision tokens. The PNG fixture uses vision OCR. `simulate-interview --scripted` answers with real WAV audio, records STT/LLM/TTS latency, and prints an `InterviewFeedbackReport` with a hiring signal and knowledge-base citations.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -535,8 +575,8 @@ A fixture run with `top_k=2` performs 21 LLM calls and spends `0.0047593000` USD
 | #5 | RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations, faithfulness evals, and approval UI |
 | #6 | Tools and agents | Company-research agent with step/cost limits and citations |
 | #7 | MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
-| **#8** | Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
-| #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
+| #8 | Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
+| **#9** | Multimodal and voice | PDF/image posting reader and voice interview simulator |
 | #10 | Security and privacy | Prompt-injection battery; no send/leak/CV tampering |
 | #11 | Production | OpenTelemetry, dashboards, deploy, continuous evals |
 | #12 | Open models and fine-tuning | Small classifier compared against the best prompt |
@@ -559,13 +599,16 @@ src/job_engine/
   agents/     typed tools, research sources, and the framework-free agent loop
   mcp/        stateless MCP protocol, server, client, transports, and auth
   orchestration/ durable state graph, checkpointer, queue, and daily pipeline
+  multimodal/ PDF/image ingest, vision providers, and path confinement
+  voice/      STT/TTS providers, WAV helpers, and the interview simulator
   ui/         minimal approval dashboard
-  db/         migrations, job, telemetry, job-card, chunk, application, research, and workflow stores
+  db/         migrations, job, telemetry, job-card, chunk, application, research, workflow, and interview stores
   api/        FastAPI app
 data/evals/   60-item golden job-posting dataset and retrieval benchmark
 data/profile/ sample experience knowledge base
 data/research/ offline company-research fixtures
-tests/        fixtures and Module 0–8 suites
+data/fixtures/multimodal/ sample PDF and PNG job postings
+tests/        fixtures and Module 0–9 suites
 docs/adr/     architecture decisions
 ```
 

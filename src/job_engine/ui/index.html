@@ -9,7 +9,7 @@
   <body>
     <header class="topbar">
       <div>
-        <p class="eyebrow">Modules 0–8</p>
+        <p class="eyebrow">Modules 0–9</p>
         <h1>Application approval</h1>
         <p class="lede">
           Browse ranked jobs, research the company with cited public sources, inspect drafts,
@@ -30,6 +30,22 @@
       <p id="workflow-status" class="status">
         Start the durable pipeline to ingest, rank, research, draft, and pause for approval.
       </p>
+    </section>
+
+    <section class="panel workflow-panel" aria-labelledby="multimodal-heading">
+      <h2 id="multimodal-heading">Multimodal ingest and voice interview</h2>
+      <p id="multimodal-status" class="status">
+        Ingest the sample PDF posting, then run a scripted voice interview with rubric feedback.
+      </p>
+      <div class="actions">
+        <button type="button" id="ingest-pdf">Ingest sample PDF</button>
+        <button type="button" id="ingest-png">Ingest sample PNG</button>
+        <button type="button" id="start-interview" disabled>Start voice interview</button>
+        <button type="button" id="finish-interview" disabled>Finish interview</button>
+      </div>
+      <div id="interview-detail" class="detail empty">
+        Interview questions, latency, cost, and structured feedback appear here.
+      </div>
     </section>
 
     <main class="layout">

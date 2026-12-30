@@ -15,6 +15,8 @@ from job_engine.config import Settings, get_settings
 from job_engine.db.cards import JobCardRepository
 from job_engine.db.cards_memory import InMemoryJobCardRepository
 from job_engine.db.cards_postgres import PostgresJobCardRepository
+from job_engine.db.interviews_memory import InMemoryInterviewRepository
+from job_engine.db.interviews_postgres import PostgresInterviewRepository
 from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
@@ -55,6 +57,9 @@ from job_engine.logging import configure_logging
 from job_engine.mcp.inspect import inspect_http, inspect_in_process, render_inspect_summary
 from job_engine.mcp.runtime import build_mcp_runtime
 from job_engine.mcp.transport import serve_stdio
+from job_engine.multimodal.errors import MultimodalError
+from job_engine.multimodal.factory import build_document_ingestor, build_vision_provider
+from job_engine.multimodal.paths import resolve_cli_input
 from job_engine.orchestration.daily_pipeline import default_run_id
 from job_engine.orchestration.errors import SimulatedCrash, WorkflowNotFoundError
 from job_engine.orchestration.factory import DEFAULT_STATE_DIR, build_cli_pipeline
@@ -65,12 +70,18 @@ from job_engine.prompts.registry import default_prompt_registry
 from job_engine.search.factory import build_embedding_provider, build_search_index
 from job_engine.search.models import RetrievalMode
 from job_engine.search.service import SearchService
+from job_engine.voice.factory import (
+    build_interview_simulator,
+    build_stt_provider,
+    build_tts_provider,
+)
+from job_engine.voice.simulator import encode_candidate_wav
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-8 CLI",
+        description="Job Search AI Engine — Modules 0-9 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -399,6 +410,44 @@ def build_parser() -> argparse.ArgumentParser:
         "--state-dir",
         default=None,
         help="Directory for dry-run checkpoints and runtime snapshots",
+    )
+
+    multimodal = sub.add_parser(
+        "ingest-multimodal",
+        help="Ingest a PDF or image job posting and extract a JobCard",
+    )
+    multimodal.add_argument("file", help="Path to a PDF, PNG, JPEG, or WEBP job posting")
+    multimodal.add_argument(
+        "--vision-detail",
+        choices=("low", "high"),
+        default="low",
+        help="Vision resolution tier used when native PDF text is missing",
+    )
+    multimodal.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use in-memory repositories even if DATABASE_URL is set",
+    )
+
+    interview = sub.add_parser(
+        "simulate-interview",
+        help="Run a simulated voice interview against a stored job posting",
+    )
+    interview.add_argument("--job-id", required=True, help="Public job id '<source>:<external_id>'")
+    interview.add_argument(
+        "--scripted",
+        action="store_true",
+        help="Answer with canned WAV responses instead of interactive stdin",
+    )
+    interview.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use in-memory repositories even if DATABASE_URL is set",
+    )
+    interview.add_argument(
+        "--ingest-multimodal-fixture",
+        action="store_true",
+        help="Ingest the sample PDF fixture before starting the interview",
     )
     return parser
 
@@ -835,6 +884,171 @@ async def run_eval_faithfulness(args: argparse.Namespace) -> int:
     return 0 if result.gate_passed else 1
 
 
+SCRIPTED_ANSWERS = (
+    (
+        "I owned the NestJS wallet API at Northwind Payments. We posted balances in "
+        "PostgreSQL, cached hot reads in Redis, and sustained 12000 TPS with 40ms p99."
+    ),
+    (
+        "I used Python and Django with PostgreSQL for reconciliation at Andes Ledger, "
+        "and later NestJS services. FastAPI is the stack I would use for this posting."
+    ),
+    (
+        "On the settlement pipeline we processed 3.2 million events per day on SQS "
+        "with no duplicate ledger posts after consumer retries."
+    ),
+    (
+        "For a ledger API I would keep balanced journals strongly consistent in "
+        "PostgreSQL and push fan-out work to queues so p99 latency stays bounded."
+    ),
+    (
+        "I added a Redis rate limiter after a payroll spike. The change protected "
+        "the wallet API without dropping successful payment intents."
+    ),
+)
+
+
+async def run_ingest_multimodal(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    jobs, cards, telemetry, pool = await _stores_from_settings(args.dry_run)
+    vision = build_vision_provider(settings, mode="fixture")
+    client = build_research_client(settings, telemetry, mode="fixture")
+    try:
+        path = resolve_cli_input(args.file)
+        ingestor = build_document_ingestor(
+            settings,
+            vision=vision,
+            jobs=jobs,
+            cards=cards,
+            llm_client=client,
+            telemetry=telemetry,
+        )
+        result = await ingestor.ingest_path(path, detail=args.vision_detail, apply_filters=True)
+        print(json.dumps(result.model_dump(mode="json"), indent=2, default=str))
+        return 0
+    except (MultimodalError, ValueError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=2))
+        return 1
+    finally:
+        await vision.aclose()
+        await client.aclose()
+        if pool is not None:
+            await pool.close()
+
+
+async def run_simulate_interview(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    jobs, cards, telemetry, pool = await _stores_from_settings(args.dry_run)
+    sessions: InMemoryInterviewRepository | PostgresInterviewRepository = (
+        InMemoryInterviewRepository() if pool is None else PostgresInterviewRepository(pool)
+    )
+    vision = build_vision_provider(settings, mode="fixture")
+    stt = build_stt_provider(settings, mode="fixture")
+    tts = build_tts_provider(settings, mode="fixture")
+    client = build_research_client(settings, telemetry, mode="fixture")
+    try:
+        job_id = args.job_id
+        if args.ingest_multimodal_fixture or job_id.startswith("multimodal_"):
+            fixture = resolve_cli_input(Path("data/fixtures/multimodal/job_posting.pdf"))
+            ingestor = build_document_ingestor(
+                settings,
+                vision=vision,
+                jobs=jobs,
+                cards=cards,
+                llm_client=client,
+                telemetry=telemetry,
+            )
+            ingested = await ingestor.ingest_path(fixture, apply_filters=True)
+            if job_id.startswith("multimodal_"):
+                job_id = ingested.job_posting_id
+        elif await jobs.get_by_public_id(job_id) is None:
+            connectors, http_client = build_connectors(settings, mode="fixture")
+            try:
+                await IngestPipeline(connectors, jobs).run()
+            finally:
+                if http_client is not None:
+                    await http_client.aclose()
+            extractor = JobCardExtractor(
+                client,
+                default_prompt_registry(),
+                default_model=settings.llm_default_model,
+                max_repair_retries=settings.extraction_max_repair_retries,
+            )
+            await ExtractionService(extractor, jobs, cards).extract_posting(
+                await _require_cli_job(jobs, job_id),
+                prompt_version=settings.extraction_prompt_version,
+                model=settings.llm_default_model,
+            )
+        simulator = build_interview_simulator(
+            settings,
+            jobs=jobs,
+            cards=cards,
+            sessions=sessions,
+            llm_client=client,
+            stt=stt,
+            tts=tts,
+            mode="fixture",
+        )
+        started = await simulator.start(job_id, include_audio=True)
+        print(json.dumps({"event": "start", **started.model_dump(mode="json")}, default=str))
+        session = await simulator.get_session(started.session_id)
+        answers = list(SCRIPTED_ANSWERS[: len(session.plan.questions)])
+        if not args.scripted:
+            answers = _read_interactive_answers(len(session.plan.questions), started.question)
+        turn_rows: list[dict[str, Any]] = []
+        for index, answer in enumerate(answers):
+            wav = encode_candidate_wav(answer)
+            interrupted = index == 1
+            result = await simulator.submit_turn(
+                started.session_id,
+                audio_wav=wav,
+                interrupted=interrupted,
+                barge_in_at_ms=350.0 if interrupted else None,
+                include_audio=True,
+            )
+            turn_rows.append(result.latency.model_dump(mode="json"))
+            print(json.dumps({"event": "turn", **result.model_dump(mode="json")}, default=str))
+            if result.done:
+                break
+        feedback = await simulator.finish(started.session_id)
+        final_session = await simulator.get_session(started.session_id)
+        payload = {
+            "feedback": feedback.model_dump(mode="json"),
+            "latency_cost_table": turn_rows,
+            "session": final_session.model_dump(mode="json"),
+        }
+        print(json.dumps(payload, indent=2, default=str))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}, indent=2))
+        return 1
+    finally:
+        await vision.aclose()
+        await stt.aclose()
+        await tts.aclose()
+        await client.aclose()
+        if pool is not None:
+            await pool.close()
+
+
+async def _require_cli_job(jobs: JobRepository, job_id: str) -> Any:
+    job = await jobs.get_by_public_id(job_id)
+    if job is None:
+        raise ValueError(f"job posting not found: {job_id}")
+    return job
+
+
+def _read_interactive_answers(count: int, first_question: str) -> list[str]:
+    print(first_question)
+    answers: list[str] = []
+    for index in range(count):
+        raw = input(f"Answer {index + 1}/{count}: ").strip()
+        answers.append(raw or "I would like to skip this question.")
+    return answers
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -867,6 +1081,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_daily_pipeline(args)))
     if args.command == "resume-daily":
         raise SystemExit(asyncio.run(resume_daily_pipeline(args)))
+    if args.command == "ingest-multimodal":
+        raise SystemExit(asyncio.run(run_ingest_multimodal(args)))
+    if args.command == "simulate-interview":
+        raise SystemExit(asyncio.run(run_simulate_interview(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -928,6 +1146,16 @@ def run_daily_main(argv: list[str] | None = None) -> None:
 def resume_daily_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `resume-daily`."""
     main(["resume-daily", *(argv or [])])
+
+
+def ingest_multimodal_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `ingest-multimodal`."""
+    main(["ingest-multimodal", *(argv or [])])
+
+
+def simulate_interview_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `simulate-interview`."""
+    main(["simulate-interview", *(argv or [])])
 
 
 if __name__ == "__main__":

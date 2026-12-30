@@ -1,0 +1,14 @@
+COMPANY: Andes Ledger
+TITLE: Senior Backend Engineer
+LOCATION: Remote, LATAM
+SALARY: USD 4000-5500 monthly
+URL: https://fixtures.job-engine.local/multimodal/andes-ledger-senior-backend
+
+Andes Ledger is hiring a Senior Backend Engineer to own payment APIs.
+Work mode: Remote, LATAM.
+English: Intermediate English is required.
+Company size: 80 employees.
+Required stack: Python, FastAPI, Postgres, Docker.
+Nice to have: Kubernetes.
+5+ years of experience building backend services.
+Responsibilities: design FastAPI services, operate Postgres, and ship Dockerized APIs.
