@@ -7,7 +7,9 @@ const state = {
 const jobsStatus = document.getElementById("jobs-status");
 const jobList = document.getElementById("job-list");
 const jobDetail = document.getElementById("job-detail");
+const researchDetail = document.getElementById("research-detail");
 const packageDetail = document.getElementById("package-detail");
+const researchButton = document.getElementById("research-company");
 const generateButton = document.getElementById("generate-package");
 const decisionForm = document.getElementById("decision-form");
 const decisionNote = document.getElementById("decision-note");
@@ -59,6 +61,7 @@ function renderJobs() {
       state.selectedPackage = null;
       renderJobs();
       renderJobDetail(item);
+      renderResearch(null);
       renderPackage(null);
     });
     const row = document.createElement("li");
@@ -96,7 +99,129 @@ function renderJobDetail(item) {
   jobDetail.append(title, company);
   appendList(jobDetail, "Fit reasons", item.fit_reasons || []);
   appendList(jobDetail, "Gap reasons", item.gap_reasons || []);
+  researchButton.disabled = false;
   generateButton.disabled = false;
+}
+
+function appendCitedSection(parent, heading, section) {
+  const title = document.createElement("h3");
+  setText(title, heading);
+  parent.append(title);
+  if (!section) {
+    const empty = document.createElement("p");
+    setText(empty, "Not found in public sources.");
+    parent.append(empty);
+    return;
+  }
+  const text = document.createElement("p");
+  setText(text, section.text);
+  parent.append(text);
+  appendSourceLinks(parent, section.source_urls || []);
+}
+
+function appendHiringContacts(parent, contacts) {
+  const title = document.createElement("h3");
+  setText(title, "Public hiring contacts");
+  parent.append(title);
+  const list = document.createElement("ul");
+  if (!contacts.length) {
+    const empty = document.createElement("li");
+    setText(empty, "None recorded");
+    list.append(empty);
+    parent.append(list);
+    return;
+  }
+  contacts.forEach((item) => {
+    const row = document.createElement("li");
+    const label = document.createElement("span");
+    const email = item.email ? ` · ${item.email}` : "";
+    setText(label, `${item.label}${email}: `);
+    row.append(label);
+    if (typeof item.url === "string" && (item.url.startsWith("https://") || item.url.startsWith("http://"))) {
+      const link = document.createElement("a");
+      link.href = item.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      setText(link, item.url);
+      row.append(link);
+    } else {
+      const fallback = document.createElement("span");
+      setText(fallback, item.url || "");
+      row.append(fallback);
+    }
+    list.append(row);
+  });
+  parent.append(list);
+}
+
+function appendSourceLinks(parent, urls) {
+  const citations = document.createElement("p");
+  citations.className = "citations";
+  const label = document.createElement("span");
+  setText(label, "Citations: ");
+  citations.append(label);
+  urls.forEach((url, index) => {
+    if (index > 0) {
+      citations.append(document.createTextNode(", "));
+    }
+    if (typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))) {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      setText(link, url);
+      citations.append(link);
+      return;
+    }
+    const fallback = document.createElement("span");
+    setText(fallback, url);
+    citations.append(fallback);
+  });
+  parent.append(citations);
+}
+
+function renderResearch(report) {
+  clearNode(researchDetail);
+  if (!report) {
+    researchDetail.classList.add("empty");
+    setText(
+      researchDetail,
+      "Research a company to see cited public facts, hiring channels, and missing information."
+    );
+    return;
+  }
+  researchDetail.classList.remove("empty");
+  const status = document.createElement("p");
+  setText(
+    status,
+    `Stop reason: ${report.stop_reason} · steps ${report.steps_taken} · cost USD ${report.total_cost_usd}`
+  );
+  researchDetail.append(status);
+  appendCitedSection(researchDetail, "Summary", report.summary);
+  appendCitedSection(researchDetail, "Product and market", report.product_and_market);
+  appendCitedSection(researchDetail, "Engineering signals", report.engineering_signals);
+  appendCitedSection(researchDetail, "Company size", report.company_size_estimate);
+  appendCitedSection(researchDetail, "Funding stage", report.funding_stage);
+  appendHiringContacts(researchDetail, report.public_hiring_contacts || []);
+  appendList(researchDetail, "Missing information", report.missing_information || []);
+  appendList(researchDetail, "Risks and questions", report.risks_and_questions || []);
+}
+
+async function researchCompany() {
+  const selected = state.jobs.find((item) => jobPublicId(item.job) === state.selectedJobId);
+  if (!selected) {
+    return;
+  }
+  setText(researchDetail, "Researching the company with cited public sources...");
+  const encoded = encodeURIComponent(selected.job.company_name);
+  const payload = await readJson(
+    await fetch(`/research/${encoded}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "fixture" }),
+    })
+  );
+  renderResearch(payload);
 }
 
 function sourceText(packagePayload, citation) {
@@ -208,6 +333,9 @@ document.getElementById("prepare-jobs").addEventListener("click", () => {
 });
 document.getElementById("refresh-jobs").addEventListener("click", () => {
   loadRankedJobs().catch((error) => setText(jobsStatus, error.message));
+});
+researchButton.addEventListener("click", () => {
+  researchCompany().catch((error) => setText(researchDetail, error.message));
 });
 generateButton.addEventListener("click", () => {
   generatePackage().catch((error) => setText(packageDetail, error.message));

@@ -9,11 +9,11 @@
   <body>
     <header class="topbar">
       <div>
-        <p class="eyebrow">Modules 0–5 usable milestone</p>
+        <p class="eyebrow">Modules 0–6</p>
         <h1>Application approval</h1>
         <p class="lede">
-          Browse ranked jobs, inspect cited drafts, and approve or reject. Nothing is sent
-          automatically.
+          Browse ranked jobs, research the company with cited public sources, inspect drafts,
+          and approve or reject. Nothing is sent automatically.
         </p>
       </div>
       <div class="actions">
@@ -33,7 +33,11 @@
         <h2 id="detail-heading">Fit, gaps, and cited draft</h2>
         <div id="job-detail" class="detail empty">Select a ranked job to inspect fit reasons.</div>
         <div class="actions">
+          <button type="button" id="research-company" disabled>Research company</button>
           <button type="button" id="generate-package" disabled>Generate application package</button>
+        </div>
+        <div id="research-detail" class="detail empty">
+          Research a company to see cited public facts, hiring channels, and missing information.
         </div>
         <div id="package-detail" class="detail empty">
           Generate a package to review CV bullets, the cover letter, the outreach email, and FAQ
