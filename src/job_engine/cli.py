@@ -1,4 +1,4 @@
-"""CLI entrypoint for ingestion, extraction, evals, the API server, and the LLM benchmark."""
+"""CLI entrypoint for ingestion, extraction, evals, search, the API server, and benchmarks."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
 from job_engine.evals.report import render_compare_markdown
 from job_engine.evals.report import render_markdown as render_eval_markdown
+from job_engine.evals.retrieval import run_retrieval_eval
+from job_engine.evals.retrieval_report import render_retrieval_markdown
 from job_engine.evals.runner import DEFAULT_EVAL_PROMPT_ID, compare_prompts, run_evals
 from job_engine.extract.factory import build_extraction_client
 from job_engine.extract.pipeline import JobCardExtractor
@@ -41,12 +43,15 @@ from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.factory import build_llm_client
 from job_engine.logging import configure_logging
 from job_engine.prompts.registry import default_prompt_registry
+from job_engine.search.factory import build_embedding_provider, build_search_index
+from job_engine.search.models import RetrievalMode
+from job_engine.search.service import SearchService
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-3 CLI",
+        description="Job Search AI Engine — Modules 0-4 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -181,6 +186,60 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-gate",
         action="store_true",
         help="Print the report without failing on threshold breaches",
+    )
+
+    rank = sub.add_parser("rank-jobs", help="Rank stored postings against the candidate profile")
+    rank.add_argument(
+        "--mode",
+        choices=("fixture", "stored"),
+        default="fixture",
+        help="fixture ingests local payloads first; stored ranks jobs already in the repository",
+    )
+    rank.add_argument(
+        "--search-mode",
+        choices=("keyword", "vector", "hybrid"),
+        default="hybrid",
+        help="Retrieval mode used before optional reranking",
+    )
+    rank.add_argument("--top-k", type=int, default=10, help="Number of ranked jobs to return")
+    rank.add_argument(
+        "--apply-hard-filters",
+        action="store_true",
+        default=True,
+        help="Pre-filter postings with Module 0 hard filters",
+    )
+    rank.add_argument(
+        "--no-hard-filters",
+        action="store_false",
+        dest="apply_hard_filters",
+        help="Rank every stored posting without hard-filter pre-filtering",
+    )
+    rank.add_argument(
+        "--no-rerank",
+        action="store_true",
+        help="Return retrieval order without profile-fit reranking",
+    )
+    rank.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use an in-memory repository even if DATABASE_URL is set",
+    )
+    rank.add_argument("--query", default=None, help="Optional query override")
+
+    retrieval = sub.add_parser(
+        "eval-retrieval",
+        help="Compare keyword, vector, hybrid, and hybrid+rerank retrieval metrics",
+    )
+    retrieval.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+    retrieval.add_argument(
+        "--no-gate",
+        action="store_true",
+        help="Print the report without failing when hybrid does not beat keyword",
     )
     return parser
 
@@ -393,6 +452,62 @@ async def run_eval_suite(args: argparse.Namespace) -> int:
             await pool.close()
 
 
+async def run_rank_jobs(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    repository, pool = await _repository_from_settings(args.dry_run)
+    embedder = build_embedding_provider(settings)
+    try:
+        if args.mode == "fixture":
+            connectors, client = build_connectors(settings, mode="fixture")
+            try:
+                await IngestPipeline(connectors, repository).run()
+            finally:
+                if client is not None:
+                    await client.aclose()
+        index = build_search_index(settings, embedder, pool=pool)
+        service = SearchService(
+            repository,
+            embedder,
+            index,
+            filter_engine=HardFilterEngine(default_profile(settings)),
+        )
+        search_mode: RetrievalMode = args.search_mode
+        results = await service.ranked_search(
+            mode=search_mode,
+            top_k=args.top_k,
+            apply_hard_filters=args.apply_hard_filters,
+            rerank=not args.no_rerank,
+            query=args.query,
+        )
+        payload = {
+            "search_mode": search_mode,
+            "top_k": args.top_k,
+            "apply_hard_filters": args.apply_hard_filters,
+            "rerank": not args.no_rerank,
+            "results": [item.model_dump(mode="json") for item in results],
+        }
+        print(json.dumps(payload, indent=2, default=str))
+        return 0
+    finally:
+        await embedder.aclose()
+        if pool is not None:
+            await pool.close()
+
+
+async def run_eval_retrieval(args: argparse.Namespace) -> int:
+    result = await run_retrieval_eval()
+    if args.format == "json":
+        print(json.dumps(result.model_dump(mode="json"), indent=2, default=str))
+    else:
+        print(render_retrieval_markdown(result))
+    if args.no_gate:
+        return 0
+    if result.hybrid_beats_keyword and result.hybrid_rerank_beats_keyword:
+        return 0
+    return 1
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -407,6 +522,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_extract_jobs(args)))
     if args.command == "run-evals":
         raise SystemExit(asyncio.run(run_eval_suite(args)))
+    if args.command == "rank-jobs":
+        raise SystemExit(asyncio.run(run_rank_jobs(args)))
+    if args.command == "eval-retrieval":
+        raise SystemExit(asyncio.run(run_eval_retrieval(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -423,6 +542,16 @@ def extract_main(argv: list[str] | None = None) -> None:
 def evals_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `run-evals`."""
     main(["run-evals", *(argv or [])])
+
+
+def rank_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `rank-jobs`."""
+    main(["rank-jobs", *(argv or [])])
+
+
+def retrieval_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `eval-retrieval`."""
+    main(["eval-retrieval", *(argv or [])])
 
 
 if __name__ == "__main__":

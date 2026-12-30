@@ -14,3 +14,5 @@ Rebuild after label edits:
 ```bash
 python scripts/build_golden_evals.py
 ```
+
+Module 4 retrieval labels live in `retrieval_benchmark.jsonl`. See `RETRIEVAL.md`.

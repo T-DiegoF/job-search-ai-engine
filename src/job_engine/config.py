@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     )
     extraction_max_repair_retries: int = Field(default=2, alias="EXTRACTION_MAX_REPAIR_RETRIES")
     evals_dataset_path: str | None = Field(default=None, alias="EVALS_DATASET_PATH")
+    embedding_provider: str = Field(default="deterministic", alias="EMBEDDING_PROVIDER")
+    embedding_model: str = Field(default="text-embedding-3-small", alias="EMBEDDING_MODEL")
+    embedding_dimensions: int = Field(default=1536, alias="EMBEDDING_DIMENSIONS")
+    retrieval_dataset_path: str | None = Field(default=None, alias="RETRIEVAL_DATASET_PATH")
 
     @field_validator("openai_api_key", "anthropic_api_key", mode="before")
     @classmethod

@@ -37,3 +37,6 @@ jobs:
 
       - name: Eval regression gate
         run: python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2 --dry-run
+
+      - name: Retrieval eval gate
+        run: python -m job_engine eval-retrieval --format markdown
