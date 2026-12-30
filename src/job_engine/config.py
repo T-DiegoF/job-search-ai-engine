@@ -87,6 +87,11 @@ class Settings(BaseSettings):
         alias="MULTIMODAL_FIXTURES_DIR",
     )
     vision_detail: str = Field(default="low", alias="VISION_DETAIL")
+    daily_budget_usd: Decimal = Field(default=Decimal("5.00"), alias="DAILY_BUDGET_USD")
+    otel_exporter_otlp_endpoint: str | None = Field(
+        default=None,
+        alias="OTEL_EXPORTER_OTLP_ENDPOINT",
+    )
 
     @field_validator("openai_api_key", "anthropic_api_key", "mcp_auth_token", mode="before")
     @classmethod

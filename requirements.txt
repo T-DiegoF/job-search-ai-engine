@@ -12,6 +12,8 @@ httptools==0.9.0
 httpx==0.29.0
 idna==3.22
 opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-semantic-conventions==0.67b2
 pydantic==2.14.4
 pydantic-settings==2.16.4
 pydantic_core==2.50.5

@@ -117,6 +117,18 @@ PRICING_CATALOG: dict[str, ModelPricing] = {
         is_reasoning_model=True,
     ),
     "mock-tiny": _price("mock-tiny", "mock", "economy", 64, "0.10", "0.50", "0.01", "0.125"),
+    "mock-economy-legacy": _price(
+        "mock-economy-legacy", "mock", "economy", 128_000, "0.10", "0.50", "0.01", "0.125"
+    ),
+    "mock-economy-retired": _price(
+        "mock-economy-retired", "mock", "economy", 128_000, "0.10", "0.50", "0.01", "0.125"
+    ),
+    "gpt-4.1-mini": _price(
+        "gpt-4.1-mini", "openai", "economy", 128_000, "0.40", "1.60", "0.10", "0.40"
+    ),
+    "gpt-4o-mini-2024-07-18": _price(
+        "gpt-4o-mini-2024-07-18", "openai", "economy", 128_000, "0.15", "0.60", "0.075", "0.15"
+    ),
 }
 
 TIER_MODELS: dict[ModelTier, tuple[str, ...]] = {
