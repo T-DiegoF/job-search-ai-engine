@@ -56,9 +56,7 @@ _DESIRABLE_PATTERNS = [
 ]
 
 _HYBRID_RE = re.compile(r"\b(hybrid|hibrido|hibrida)\b")
-_ONSITE_RE = re.compile(
-    r"\b(on[- ]?site|onsite|presencial|in[- ]office|in office|office[- ]based)\b"
-)
+_ONSITE_RE = re.compile(r"\b(on[- ]?site|presencial|in[- ]office|office[- ]based)\b")
 _REMOTE_RE = re.compile(
     r"\b(remote|remoto|work from home|wfh|teletrabajo|100\s*%?\s*remote|fully remote)\b"
 )

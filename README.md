@@ -80,7 +80,7 @@ docker compose up --build
 ```
 
 - API: http://localhost:8000/docs
-- Postgres: `postgresql://jobengine:jobengine@localhost:5432/jobengine`
+- Postgres: connection values come from `.env` (`POSTGRES_*` and `DATABASE_URL`)
 
 The Compose database uses `pgvector/pgvector:pg16` so Module 4 can add embeddings later.
 
@@ -89,7 +89,8 @@ The Compose database uses `pgvector/pgvector:pg16` so Module 4 can add embedding
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install --only-binary :all: -r requirements.txt -r requirements-dev.txt
+pip install --no-deps -e .
 cp .env.example .env
 ```
 

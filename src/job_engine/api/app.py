@@ -175,7 +175,10 @@ app = create_app()
 
 
 def run() -> None:
-    """Uvicorn entrypoint."""
+    """Uvicorn entrypoint. Binds to localhost unless API_HOST is set."""
+    import os
+
     import uvicorn
 
-    uvicorn.run("job_engine.api.app:app", host="0.0.0.0", port=8000, reload=False)
+    host = os.environ.get("API_HOST", "127.0.0.1")
+    uvicorn.run("job_engine.api.app:app", host=host, port=8000, reload=False)
