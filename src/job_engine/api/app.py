@@ -1,17 +1,20 @@
-"""FastAPI service for ingestion, extraction, evals, search, and applications."""
+"""FastAPI service for ingestion, extraction, evals, search, applications, and research."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from job_engine.agents.factory import build_research_client
+from job_engine.agents.models import CompanyResearchReport
+from job_engine.agents.service import CompanyResearchService
 from job_engine.applications.errors import ApplicationGenerationError
-from job_engine.applications.factory import build_generation_client
 from job_engine.applications.generator import ApplicationPackageGenerator
 from job_engine.applications.models import (
     ApplicationDecisionRequest,
@@ -38,6 +41,9 @@ from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
 from job_engine.db.repository import JobListFilters, JobRepository
+from job_engine.db.research import CompanyResearchRepository
+from job_engine.db.research_memory import InMemoryCompanyResearchRepository
+from job_engine.db.research_postgres import PostgresCompanyResearchRepository
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
@@ -137,6 +143,15 @@ class EvalRunRequest(BaseModel):
     apply_gate: bool = True
 
 
+class ResearchRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["fixture", "live"] = "fixture"
+    max_steps: int | None = Field(default=None, ge=1, le=32)
+    max_cost_usd: Decimal | None = Field(default=None, ge=0)
+    model: str | None = None
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -147,6 +162,7 @@ def create_app(
     search_service: SearchService | None = None,
     application_repository: ApplicationRepository | None = None,
     experience_repository: ExperienceChunkRepository | None = None,
+    research_repository: CompanyResearchRepository | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn and tests."""
     settings = settings or get_settings()
@@ -162,6 +178,7 @@ def create_app(
             app.state.cards = card_repository or InMemoryJobCardRepository()
             app.state.applications = application_repository or InMemoryApplicationRepository()
             app.state.experience = experience_repository or InMemoryExperienceChunkRepository()
+            app.state.research = research_repository or InMemoryCompanyResearchRepository()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
@@ -170,6 +187,7 @@ def create_app(
             app.state.cards = card_repository or PostgresJobCardRepository(pool)
             app.state.applications = application_repository or PostgresApplicationRepository(pool)
             app.state.experience = experience_repository or PostgresExperienceChunkRepository(pool)
+            app.state.research = research_repository or PostgresCompanyResearchRepository(pool)
             app.state.pool = pool
         else:
             app.state.repository = InMemoryJobRepository()
@@ -177,6 +195,7 @@ def create_app(
             app.state.cards = card_repository or InMemoryJobCardRepository()
             app.state.applications = application_repository or InMemoryApplicationRepository()
             app.state.experience = experience_repository or InMemoryExperienceChunkRepository()
+            app.state.research = research_repository or InMemoryCompanyResearchRepository()
         app.state.latest_eval = None
         app.state.embedder = build_embedding_provider(settings)
         pool_for_search = pool if settings.database_url and repository is None else None
@@ -192,7 +211,7 @@ def create_app(
             extract_mode = (
                 "fixture" if settings.llm_provider in {"mock", "offline"} else settings.llm_provider
             )
-            app.state.llm_client = build_generation_client(
+            app.state.llm_client = build_research_client(
                 settings,
                 app.state.telemetry,
                 mode=extract_mode,
@@ -225,6 +244,11 @@ def create_app(
             generator,
             extractor,
         )
+        app.state.research_service = CompanyResearchService(
+            settings,
+            app.state.llm_client,
+            app.state.research,
+        )
         app.state.settings = settings
         logger.info("api_started", storage="postgres" if settings.database_url else "memory")
         try:
@@ -238,11 +262,12 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.6.0",
+        version="0.7.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
-            "Module 4 hybrid search, and Module 5 grounded applications."
+            "Module 4 hybrid search, Module 5 grounded applications, and "
+            "Module 6 company research."
         ),
         lifespan=lifespan,
     )
@@ -491,6 +516,32 @@ def create_app(
             raise HTTPException(status_code=404, detail="Application package not found") from exc
         except ApplicationDecisionError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/research/{company_name}", response_model=CompanyResearchReport)
+    async def research_company(
+        company_name: str,
+        payload: ResearchRunRequest | None = None,
+    ) -> CompanyResearchReport:
+        request = payload or ResearchRunRequest()
+        cleaned = " ".join(company_name.split())
+        if not cleaned:
+            raise HTTPException(status_code=422, detail="company_name must not be empty")
+        service: CompanyResearchService = app.state.research_service
+        return await service.research(
+            cleaned,
+            source_mode=request.mode,
+            max_steps=request.max_steps,
+            max_cost_usd=request.max_cost_usd,
+            model=request.model,
+        )
+
+    @app.get("/research/{company_name}", response_model=CompanyResearchReport)
+    async def get_company_research(company_name: str) -> CompanyResearchReport:
+        service: CompanyResearchService = app.state.research_service
+        report = await service.get(company_name)
+        if report is None:
+            raise HTTPException(status_code=404, detail="Company research report not found")
+        return report
 
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:

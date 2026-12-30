@@ -1,12 +1,15 @@
-"""CLI entrypoint for ingestion, extraction, evals, search, applications, and the API server."""
+"""CLI entrypoint for ingestion, extraction, evals, search, research, and the API server."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
+from decimal import Decimal
 from typing import Any
 
+from job_engine.agents.factory import build_research_client
+from job_engine.agents.service import CompanyResearchService
 from job_engine.config import Settings, get_settings
 from job_engine.db.cards import JobCardRepository
 from job_engine.db.cards_memory import InMemoryJobCardRepository
@@ -15,6 +18,8 @@ from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
 from job_engine.db.repository import JobListFilters, JobRepository
+from job_engine.db.research_memory import InMemoryCompanyResearchRepository
+from job_engine.db.research_postgres import PostgresCompanyResearchRepository
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
@@ -25,6 +30,8 @@ from job_engine.evals.report import render_markdown as render_eval_markdown
 from job_engine.evals.retrieval import run_retrieval_eval
 from job_engine.evals.retrieval_report import render_retrieval_markdown
 from job_engine.evals.runner import DEFAULT_EVAL_PROMPT_ID, compare_prompts, run_evals
+from job_engine.evals.trajectories import run_trajectory_eval
+from job_engine.evals.trajectory_report import render_trajectory_markdown
 from job_engine.extract.factory import build_extraction_client
 from job_engine.extract.pipeline import JobCardExtractor
 from job_engine.extract.service import ExtractionService
@@ -53,7 +60,7 @@ from job_engine.search.service import SearchService
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-5 CLI",
+        description="Job Search AI Engine — Modules 0-6 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -258,6 +265,46 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-gate",
         action="store_true",
         help="Print the report without failing on unsupported claims",
+    )
+
+    research = sub.add_parser(
+        "research-company",
+        help="Research a company with the framework-free agent and print a cited report",
+    )
+    research.add_argument("company_name", help="Company name to research")
+    research.add_argument(
+        "--mode",
+        choices=("fixture", "live"),
+        default="fixture",
+        help="fixture uses offline company records; live uses public HTTP sources",
+    )
+    research.add_argument("--max-steps", type=int, default=None, help="Hard step limit")
+    research.add_argument(
+        "--max-cost-usd",
+        type=Decimal,
+        default=None,
+        help="Hard LLM spend budget in USD",
+    )
+    research.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use in-memory repositories even if DATABASE_URL is set",
+    )
+
+    trajectories = sub.add_parser(
+        "eval-trajectories",
+        help="Evaluate company-research trajectories, citations, and guardrails",
+    )
+    trajectories.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+    trajectories.add_argument(
+        "--no-gate",
+        action="store_true",
+        help="Print the report without failing on trajectory regressions",
     )
     return parser
 
@@ -526,6 +573,44 @@ async def run_eval_retrieval(args: argparse.Namespace) -> int:
     return 1
 
 
+async def run_research_company(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    telemetry, pool = await _telemetry_from_settings(args.dry_run)
+    repository = (
+        InMemoryCompanyResearchRepository()
+        if pool is None
+        else PostgresCompanyResearchRepository(pool)
+    )
+    client_mode = "offline" if args.mode == "fixture" else settings.llm_provider
+    client = build_research_client(settings, telemetry, mode=client_mode)
+    try:
+        service = CompanyResearchService(settings, client, repository)
+        report = await service.research(
+            args.company_name,
+            source_mode=args.mode,
+            max_steps=args.max_steps,
+            max_cost_usd=args.max_cost_usd,
+        )
+        print(json.dumps(report.model_dump(mode="json"), indent=2, default=str))
+        return 0
+    finally:
+        await client.aclose()
+        if pool is not None:
+            await pool.close()
+
+
+async def run_eval_trajectories(args: argparse.Namespace) -> int:
+    result = await run_trajectory_eval()
+    if args.format == "json":
+        print(json.dumps(result.model_dump(mode="json"), indent=2, default=str))
+    else:
+        print(render_trajectory_markdown(result))
+    if args.no_gate:
+        return 0
+    return 0 if result.gate_passed else 1
+
+
 async def run_eval_faithfulness(args: argparse.Namespace) -> int:
     result = await run_faithfulness_eval()
     if args.format == "json":
@@ -557,6 +642,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_eval_retrieval(args)))
     if args.command == "eval-faithfulness":
         raise SystemExit(asyncio.run(run_eval_faithfulness(args)))
+    if args.command == "research-company":
+        raise SystemExit(asyncio.run(run_research_company(args)))
+    if args.command == "eval-trajectories":
+        raise SystemExit(asyncio.run(run_eval_trajectories(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -588,6 +677,16 @@ def retrieval_main(argv: list[str] | None = None) -> None:
 def faithfulness_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `eval-faithfulness`."""
     main(["eval-faithfulness", *(argv or [])])
+
+
+def research_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `research-company`."""
+    main(["research-company", *(argv or [])])
+
+
+def trajectories_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `eval-trajectories`."""
+    main(["eval-trajectories", *(argv or [])])
 
 
 if __name__ == "__main__":

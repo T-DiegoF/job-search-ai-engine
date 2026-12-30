@@ -1,3 +1,3 @@
-"""Job Search AI Engine — Modules 0-5 foundation, ranking, and grounded applications."""
+"""Job Search AI Engine — Modules 0-6 foundation, ranking, applications, and research."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

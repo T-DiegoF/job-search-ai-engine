@@ -1,0 +1,138 @@
+{
+  "companies": [
+    {
+      "company_name": "Andes Labs",
+      "aliases": ["andes labs", "andeslabs"],
+      "overview": {
+        "product": "A payments API that lets LATAM merchants accept local cards and bank transfers.",
+        "business_model": "Usage-based transaction fees plus a monthly platform subscription.",
+        "headquarters": "Buenos Aires, Argentina",
+        "summary": "Andes Labs builds payment infrastructure for remote-friendly LATAM software teams.",
+        "source_urls": [
+          "https://andeslabs.example/about",
+          "https://andeslabs.example/product"
+        ]
+      },
+      "engineering": {
+        "tech_stack": ["Python", "FastAPI", "PostgreSQL", "Redis"],
+        "engineering_blog_url": "https://andeslabs.example/engineering",
+        "github_org": "andeslabs-example",
+        "github_signals": [
+          "Public repositories focus on Python API clients and webhook samples.",
+          "The engineering blog documents FastAPI service boundaries."
+        ],
+        "source_urls": [
+          "https://andeslabs.example/engineering",
+          "https://github.com/andeslabs-example"
+        ]
+      },
+      "size_and_funding": {
+        "headcount_band": "51-200",
+        "funding_stage": "Series A",
+        "recent_news": [
+          "Andes Labs published a 2026 note about expanding merchant onboarding in LATAM."
+        ],
+        "source_urls": [
+          "https://andeslabs.example/news/series-a",
+          "https://andeslabs.example/about"
+        ]
+      },
+      "hiring_contacts": {
+        "contacts": [
+          {
+            "kind": "careers_page",
+            "label": "Andes Labs careers page",
+            "url": "https://andeslabs.example/careers",
+            "email": null
+          },
+          {
+            "kind": "hiring_email",
+            "label": "Public hiring inbox listed on the careers page",
+            "url": "https://andeslabs.example/careers",
+            "email": "jobs@andeslabs.example"
+          },
+          {
+            "kind": "founder_profile",
+            "label": "Public founder profile linked from the company about page",
+            "url": "https://andeslabs.example/about",
+            "email": null
+          }
+        ],
+        "source_urls": [
+          "https://andeslabs.example/careers",
+          "https://andeslabs.example/about"
+        ]
+      }
+    },
+    {
+      "company_name": "Northstar Cloud",
+      "aliases": ["northstar cloud", "northstar"],
+      "overview": {
+        "product": "A hosted control plane for remote infrastructure teams.",
+        "business_model": "Seat-based SaaS subscriptions.",
+        "headquarters": "Remote, United States",
+        "summary": "Northstar Cloud sells infrastructure operations software to distributed engineering teams.",
+        "source_urls": [
+          "https://northstarcloud.example/about"
+        ]
+      },
+      "engineering": {
+        "tech_stack": ["Go", "PostgreSQL", "Kubernetes"],
+        "engineering_blog_url": "https://northstarcloud.example/blog",
+        "github_org": "northstarcloud-example",
+        "github_signals": [
+          "Public samples show Go operators and Postgres migrations."
+        ],
+        "source_urls": [
+          "https://northstarcloud.example/blog",
+          "https://github.com/northstarcloud-example"
+        ]
+      },
+      "size_and_funding": null,
+      "hiring_contacts": null
+    },
+    {
+      "company_name": "Pampas Soft",
+      "aliases": ["pampas soft"],
+      "overview": {
+        "product": "SaaS workflow software for LATAM small businesses.",
+        "business_model": "Monthly SaaS subscriptions.",
+        "headquarters": "Argentina",
+        "summary": "Pampas Soft builds remote-first SaaS tools for LATAM SMEs.",
+        "source_urls": [
+          "https://pampassoft.example/about"
+        ]
+      },
+      "engineering": {
+        "tech_stack": ["Python", "FastAPI", "SQL"],
+        "engineering_blog_url": null,
+        "github_org": null,
+        "github_signals": [],
+        "source_urls": [
+          "https://www.getonbrd.com/jobs/desarrollador-python-remoto-pampas-soft-abc1"
+        ]
+      },
+      "size_and_funding": {
+        "headcount_band": "11-50",
+        "funding_stage": null,
+        "recent_news": [],
+        "source_urls": [
+          "https://pampassoft.example/about"
+        ]
+      },
+      "hiring_contacts": {
+        "contacts": [
+          {
+            "kind": "careers_page",
+            "label": "Pampas Soft public job listing",
+            "url": "https://www.getonbrd.com/jobs/desarrollador-python-remoto-pampas-soft-abc1",
+            "email": null
+          }
+        ],
+        "source_urls": [
+          "https://www.getonbrd.com/jobs/desarrollador-python-remoto-pampas-soft-abc1"
+        ]
+      }
+    }
+  ]
+}

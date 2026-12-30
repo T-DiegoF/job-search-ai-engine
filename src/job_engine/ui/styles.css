@@ -139,6 +139,10 @@ button.danger {
   font-size: 0.9rem;
 }
 
+.citations a {
+  color: var(--accent);
+}
+
 .decision {
   display: grid;
   gap: 0.4rem;

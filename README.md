@@ -2,13 +2,13 @@
 
 End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 5 — grounded RAG application drafts, faithfulness evals, and a human approval UI. Modules 0–4 remain unchanged. Modules 0–5 are the first daily-usable milestone.
+**Current status:** Module 6 — framework-free company research agent, tool guardrails, and trajectory evals. Modules 0–5 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–5 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, and draft cited applications that stay pending until a human decides.
+- Generated CV lines must cite a real experience. Modules 0–6 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, and research companies with cited public sources.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -67,8 +67,15 @@ flowchart LR
         UI[Approval UI]
     end
 
-    subgraph Later["Modules 6–13"]
-        AGT[M6 Company research agent]
+    subgraph M6["Module 6 — Tools and agents"]
+        TOOLS[Typed tool registry]
+        AGT[Framework-free research agent]
+        GUARD[Step / cost / approval guards]
+        TRAJ[Trajectory evals]
+        REPORT[(company_research_reports)]
+    end
+
+    subgraph Later["Modules 7–13"]
         MCP[M7 MCP server]
         ORC[M8 Orchestration]
         MM[M9 Multimodal / voice]
@@ -101,7 +108,9 @@ flowchart LR
     HYB --> DEDUP
     RERANK --> RETEVAL
     GEN --> UI
-    FAITH --> AGT --> ORC
+    FAITH --> TOOLS --> AGT --> GUARD --> REPORT
+    AGT --> TRAJ
+    REPORT --> ORC
     MCP -.-> DB
     MM -.-> EXT
     SEC -.-> ORC
@@ -110,7 +119,7 @@ flowchart LR
     PORT -.-> API
 ```
 
-Modules 0–5 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, and pending-review application packages.
+Modules 0–6 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, and cited company-research reports.
 
 ## Module 0 capabilities
 
@@ -174,6 +183,16 @@ Modules 0–5 are the implemented slice. Later modules consume the same `JobPost
 - Human-in-the-loop approval: `pending_review | approved | rejected`, never auto-sends
 - Minimal dashboard at `GET /ui`
 
+## Module 6 capabilities
+
+- Typed `Tool` abstraction with Pydantic schemas, JSON Schema export, `read_only` enforcement, and timed error capture
+- Four read-only research tools on a pluggable `ResearchDataSource` (offline fixtures for CI, live public HTTP when enabled)
+- Public hiring-contact lookup that returns not-found instead of inventing names, emails, or handles
+- Framework-free plan-and-act loop through `InstrumentedLLMClient` (`task_name="company_research"`)
+- Hard `max_steps` and `max_cost_usd` guardrails plus a human-approval gate for side-effecting tools
+- Validated `CompanyResearchReport` with citations, `missing_information`, trajectory, and stop reason
+- `company_research_reports` persistence, `POST/GET /research/{company_name}`, `research-company`, and `eval-trajectories`
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -214,6 +233,7 @@ pytest -q
 python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2 --dry-run
 python -m job_engine eval-retrieval --format markdown
 python -m job_engine eval-faithfulness --format markdown
+python -m job_engine eval-trajectories --format markdown
 ```
 
 ### Live board ingestion
@@ -253,6 +273,8 @@ python -m job_engine serve
 - `POST /applications/generate/{job_id}`
 - `GET /applications` and `GET /applications/{application_id}`
 - `POST /applications/{application_id}/decision` with `approve` or `reject`
+- `POST /research/{company_name}` with optional `mode`, `max_steps`, and `max_cost_usd`
+- `GET /research/{company_name}`
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -377,6 +399,26 @@ eval-faithfulness --format json
 
 The gate passes only when generated packages contain 0 unsupported claims and an injected fabricated Kubernetes/Google claim is caught.
 
+### Company research (Module 6 done-when criterion)
+
+Offline fixture mode needs no API keys:
+
+```bash
+python -m job_engine research-company "Andes Labs" --mode fixture --dry-run
+python -m job_engine eval-trajectories --format markdown
+eval-trajectories --format json
+```
+
+The agent stops within `max_steps` and `max_cost_usd`, cites every factual claim with a tool-returned source URL, and records missing funding or hiring contacts in `missing_information` instead of inventing them. Sample trajectory scenarios:
+
+| Scenario | Company | Expected stop |
+| --- | --- | --- |
+| well_documented | Andes Labs | completed |
+| partial_missing_funding_and_contacts | Northstar Cloud | completed, gaps recorded |
+| unknown_stealth | Stealth Harbor LLC | completed, gaps recorded |
+| tight_step_budget | Andes Labs | max_steps_reached |
+| tight_cost_budget | Andes Labs | max_cost_reached |
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -386,8 +428,8 @@ The gate passes only when generated packages contain 0 unsupported claims and an
 | #2 | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
 | #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
 | #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
-| **#5** | RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations, faithfulness evals, and approval UI |
-| #6 | Tools and agents | Company-research agent with step/cost limits and citations |
+| #5 | RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations, faithfulness evals, and approval UI |
+| **#6** | Tools and agents | Company-research agent with step/cost limits and citations |
 | #7 | MCP | MCP server exposing jobs, cards, and applications |
 | #8 | Orchestration | Durable daily flow that pauses for human approval |
 | #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
@@ -410,12 +452,14 @@ src/job_engine/
   search/     embeddings, BM25/vector/hybrid index, reranker, and dedup
   rag/        experience KB, chunking, query rewrite, and context compaction
   applications/ grounded package generation and human approval workflow
+  agents/     typed tools, research sources, and the framework-free agent loop
   ui/         minimal approval dashboard
-  db/         migrations, job, telemetry, job-card, chunk, and application repositories
+  db/         migrations, job, telemetry, job-card, chunk, application, and research repositories
   api/        FastAPI app
 data/evals/   60-item golden job-posting dataset and retrieval benchmark
 data/profile/ sample experience knowledge base
-tests/        fixtures and Module 0–5 suites
+data/research/ offline company-research fixtures
+tests/        fixtures and Module 0–6 suites
 docs/adr/     architecture decisions
 ```
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -74,6 +75,10 @@ class Settings(BaseSettings):
     retrieval_dataset_path: str | None = Field(default=None, alias="RETRIEVAL_DATASET_PATH")
     experience_kb_path: str | None = Field(default=None, alias="EXPERIENCE_KB_PATH")
     context_budget_tokens: int = Field(default=2400, alias="CONTEXT_BUDGET_TOKENS")
+    research_source_mode: str = Field(default="fixture", alias="RESEARCH_SOURCE_MODE")
+    research_fixtures_path: str | None = Field(default=None, alias="RESEARCH_FIXTURES_PATH")
+    research_max_steps: int = Field(default=12, alias="RESEARCH_MAX_STEPS")
+    research_max_cost_usd: Decimal = Field(default=Decimal("0.50"), alias="RESEARCH_MAX_COST_USD")
 
     @field_validator("openai_api_key", "anthropic_api_key", mode="before")
     @classmethod

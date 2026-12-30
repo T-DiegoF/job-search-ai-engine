@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from job_engine.agents.mock import CompanyResearchMockResponder
 from job_engine.applications.mock import ApplicationMockResponder
 from job_engine.config import Settings
 from job_engine.db.telemetry import TelemetryRepository
@@ -18,8 +19,11 @@ class OfflineTaskRouter:
     def __init__(self) -> None:
         self._extraction = ExtractionMockResponder()
         self._applications = ApplicationMockResponder()
+        self._research = CompanyResearchMockResponder()
 
     def __call__(self, request: LLMRequest) -> str:
+        if request.task_name == "company_research":
+            return self._research(request)
         if request.task_name == "application_generation":
             return self._applications(request)
         return self._extraction(request)
