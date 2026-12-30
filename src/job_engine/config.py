@@ -79,8 +79,10 @@ class Settings(BaseSettings):
     research_fixtures_path: str | None = Field(default=None, alias="RESEARCH_FIXTURES_PATH")
     research_max_steps: int = Field(default=12, alias="RESEARCH_MAX_STEPS")
     research_max_cost_usd: Decimal = Field(default=Decimal("0.50"), alias="RESEARCH_MAX_COST_USD")
+    mcp_auth_token: str | None = Field(default=None, alias="MCP_AUTH_TOKEN")
+    mcp_auth_scopes: str = Field(default="read,draft", alias="MCP_AUTH_SCOPES")
 
-    @field_validator("openai_api_key", "anthropic_api_key", mode="before")
+    @field_validator("openai_api_key", "anthropic_api_key", "mcp_auth_token", mode="before")
     @classmethod
     def empty_optional_secret(cls, value: object) -> object:
         if value == "":
