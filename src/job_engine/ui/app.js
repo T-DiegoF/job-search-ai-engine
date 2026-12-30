@@ -20,6 +20,7 @@ const decisionNote = document.getElementById("decision-note");
 const workflowStatus = document.getElementById("workflow-status");
 const multimodalStatus = document.getElementById("multimodal-status");
 const interviewDetail = document.getElementById("interview-detail");
+const opsStatus = document.getElementById("ops-status");
 const startInterviewButton = document.getElementById("start-interview");
 const finishInterviewButton = document.getElementById("finish-interview");
 
@@ -508,4 +509,44 @@ finishInterviewButton.addEventListener("click", () => {
   finishInterview().catch((error) => setText(interviewDetail, error.message));
 });
 
+async function refreshOpsDashboard() {
+  const dashboard = await readJson(await fetch("/ops/dashboard"));
+  setText(document.getElementById("ops-cost"), `$${dashboard.cost_per_application_usd}`);
+  setText(document.getElementById("ops-latency"), `${dashboard.p95_latency_ms.toFixed(1)} ms`);
+  setText(document.getElementById("ops-cache"), `${(dashboard.cache_hit_rate * 100).toFixed(1)}%`);
+  setText(
+    document.getElementById("ops-eval"),
+    dashboard.eval_health.healthy ? "healthy" : "pending soak"
+  );
+  setText(document.getElementById("ops-alerts"), String(dashboard.active_alerts.length));
+  setText(
+    opsStatus,
+    `Applications ${dashboard.applications_generated} · cache savings $${dashboard.cache_savings_usd}`
+  );
+}
+
+async function runSoak() {
+  setText(opsStatus, "Running the 14-day unattended soak…");
+  const report = await readJson(
+    await fetch("/ops/soak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ days: 14 }),
+    })
+  );
+  await refreshOpsDashboard();
+  setText(
+    opsStatus,
+    `Soak ${report.days_succeeded}/${report.days_requested} · cost/app $${report.cost_per_application_usd}`
+  );
+}
+
+document.getElementById("refresh-ops").addEventListener("click", () => {
+  refreshOpsDashboard().catch((error) => setText(opsStatus, error.message));
+});
+document.getElementById("run-soak").addEventListener("click", () => {
+  runSoak().catch((error) => setText(opsStatus, error.message));
+});
+
 loadRankedJobs().catch((error) => setText(jobsStatus, error.message));
+refreshOpsDashboard().catch((error) => setText(opsStatus, error.message));

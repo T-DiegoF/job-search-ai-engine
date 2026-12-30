@@ -62,6 +62,8 @@ from job_engine.mcp.transport import serve_stdio
 from job_engine.multimodal.errors import MultimodalError
 from job_engine.multimodal.factory import build_document_ingestor, build_vision_provider
 from job_engine.multimodal.paths import resolve_cli_input
+from job_engine.ops.report import render_soak_json, render_soak_markdown
+from job_engine.ops.soak import run_soak
 from job_engine.orchestration.daily_pipeline import default_run_id
 from job_engine.orchestration.errors import SimulatedCrash, WorkflowNotFoundError
 from job_engine.orchestration.factory import DEFAULT_STATE_DIR, build_cli_pipeline
@@ -83,7 +85,7 @@ from job_engine.voice.simulator import encode_candidate_wav
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-10 CLI",
+        description="Job Search AI Engine — Modules 0-11 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -466,6 +468,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--ingest-multimodal-fixture",
         action="store_true",
         help="Ingest the sample PDF fixture before starting the interview",
+    )
+
+    soak = sub.add_parser(
+        "simulate-soak",
+        help="Run an unattended N-day production soak simulation",
+    )
+    soak.add_argument("--days", type=int, default=14, help="Number of simulated days")
+    soak.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+
+    ops_report = sub.add_parser(
+        "ops-report",
+        help="Run the unattended soak and print cost, latency, cache, and alert status",
+    )
+    ops_report.add_argument("--days", type=int, default=14, help="Number of simulated days")
+    ops_report.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
     )
     return parser
 
@@ -1118,6 +1144,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_ingest_multimodal(args)))
     if args.command == "simulate-interview":
         raise SystemExit(asyncio.run(run_simulate_interview(args)))
+    if args.command in {"ops-report", "simulate-soak"}:
+        raise SystemExit(asyncio.run(run_ops_report(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -1194,6 +1222,23 @@ def ingest_multimodal_main(argv: list[str] | None = None) -> None:
 def simulate_interview_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `simulate-interview`."""
     main(["simulate-interview", *(argv or [])])
+
+
+def ops_report_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `ops-report`."""
+    main(["ops-report", *(argv or [])])
+
+
+async def run_ops_report(args: argparse.Namespace) -> int:
+    """Run the soak harness and print the production report."""
+    report = await run_soak(days=args.days)
+    if args.format == "json":
+        print(render_soak_json(report))
+    else:
+        print(render_soak_markdown(report), end="")
+    if not report.unattended or report.cost_per_application_usd <= 0:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

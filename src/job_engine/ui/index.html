@@ -9,7 +9,7 @@
   <body>
     <header class="topbar">
       <div>
-        <p class="eyebrow">Modules 0–9</p>
+        <p class="eyebrow">Modules 0–11</p>
         <h1>Application approval</h1>
         <p class="lede">
           Browse ranked jobs, research the company with cited public sources, inspect drafts,
@@ -30,6 +30,24 @@
       <p id="workflow-status" class="status">
         Start the durable pipeline to ingest, rank, research, draft, and pause for approval.
       </p>
+    </section>
+
+    <section class="panel workflow-panel" aria-labelledby="ops-heading">
+      <h2 id="ops-heading">Production Ops</h2>
+      <p id="ops-status" class="status">
+        Cost per application, p95 latency, cache hit rate, eval health, and alerts appear here.
+      </p>
+      <div class="ops-grid" id="ops-summary">
+        <div><strong>Cost per application</strong><span id="ops-cost">—</span></div>
+        <div><strong>p95 latency</strong><span id="ops-latency">—</span></div>
+        <div><strong>Cache hit rate</strong><span id="ops-cache">—</span></div>
+        <div><strong>Eval health</strong><span id="ops-eval">—</span></div>
+        <div><strong>Alerts</strong><span id="ops-alerts">—</span></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="refresh-ops">Refresh ops dashboard</button>
+        <button type="button" id="run-soak">Run 14-day soak</button>
+      </div>
     </section>
 
     <section class="panel workflow-panel" aria-labelledby="multimodal-heading">

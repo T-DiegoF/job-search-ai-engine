@@ -72,6 +72,16 @@ from job_engine.multimodal.factory import build_document_ingestor, build_vision_
 from job_engine.multimodal.ingestor import DocumentIngestor
 from job_engine.multimodal.models import MultimodalIngestResult, VisionDetail
 from job_engine.multimodal.paths import confined_file, default_fixture_dir, validate_safe_name
+from job_engine.ops.factory import build_ops_runtime
+from job_engine.ops.models import (
+    AlertListResponse,
+    OpsDashboard,
+    SoakReport,
+    SoakRunRequest,
+    TraceListResponse,
+)
+from job_engine.ops.runtime import get_ops_runtime
+from job_engine.ops.soak import run_soak
 from job_engine.orchestration.checkpointer import Checkpointer
 from job_engine.orchestration.checkpointer_memory import InMemoryCheckpointer
 from job_engine.orchestration.checkpointer_postgres import PostgresCheckpointer
@@ -361,6 +371,9 @@ def create_app(
             mode=speech_mode,
         )
         app.state.settings = settings
+        pool_for_ops = pool if settings.database_url and repository is None else None
+        app.state.ops = build_ops_runtime(pool_for_ops, guards_enabled=True)
+        app.state.last_soak = None
         logger.info("api_started", storage="postgres" if settings.database_url else "memory")
         try:
             yield
@@ -376,15 +389,16 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.11.0",
+        version="0.12.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
             "Module 4 hybrid search, Module 5 grounded applications, "
             "Module 6 company research, Module 7 stateless MCP, "
             "Module 8 durable daily orchestration, "
-            "Module 9 multimodal ingest plus voice interviews, and "
-            "Module 10 OWASP LLM security guards plus red-team evaluation."
+            "Module 9 multimodal ingest plus voice interviews, "
+            "Module 10 OWASP LLM security guards plus red-team evaluation, and "
+            "Module 11 production observability, routing, caching, and alerts."
         ),
         lifespan=lifespan,
     )
@@ -778,6 +792,44 @@ def create_app(
             "total_returned": len(events),
             "events": [event.model_dump(mode="json") for event in events],
         }
+
+    @app.get("/ops/dashboard")
+    async def ops_dashboard() -> OpsDashboard:
+        last_soak: SoakReport | None = app.state.last_soak
+        if last_soak is not None:
+            return last_soak.dashboard
+        runtime = get_ops_runtime()
+        return await runtime.dashboard()
+
+    @app.get("/ops/traces")
+    async def ops_traces(limit: int = Query(default=50, ge=1, le=500)) -> TraceListResponse:
+        runtime = get_ops_runtime()
+        spans = runtime.tracer.recent_spans(limit=limit)
+        last_soak: SoakReport | None = app.state.last_soak
+        if last_soak is not None and not spans:
+            spans = last_soak.dashboard.recent_traces[:limit]
+        return TraceListResponse(total_returned=len(spans), spans=spans)
+
+    @app.get("/ops/alerts")
+    async def ops_alerts(limit: int = Query(default=100, ge=1, le=500)) -> AlertListResponse:
+        runtime = get_ops_runtime()
+        alerts = await runtime.alerts.list_alerts(limit=limit)
+        last_soak: SoakReport | None = app.state.last_soak
+        if last_soak is not None and not alerts:
+            alerts = last_soak.dashboard.active_alerts
+        active = [alert for alert in alerts if alert.status == "firing"]
+        historical = [alert for alert in alerts if alert.status != "firing"]
+        if not historical:
+            historical = alerts
+        return AlertListResponse(active=active, historical=historical)
+
+    @app.post("/ops/soak")
+    async def ops_soak(payload: SoakRunRequest = SoakRunRequest()) -> SoakReport:
+        report = await run_soak(days=payload.days)
+        app.state.last_soak = report
+        pool = getattr(app.state, "pool", None)
+        app.state.ops = build_ops_runtime(pool, guards_enabled=True)
+        return report
 
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:
