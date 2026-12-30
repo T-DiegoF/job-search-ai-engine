@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "job-search-ai-engine"
-version = "0.13.0"
-description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, MCP, durable orchestration, multimodal ingest, voice interviews, LLM security guards, production observability, and distilled job triage."
+version = "0.14.0"
+description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, MCP, durable orchestration, multimodal ingest, voice interviews, LLM security guards, production observability, distilled job triage, and a polished human-in-the-loop product UI."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Diego Tapia" }]
@@ -53,12 +53,13 @@ ops-report = "job_engine.cli:ops_report_main"
 simulate-soak = "job_engine.cli:ops_report_main"
 prepare-finetune-data = "job_engine.cli:prepare_finetune_main"
 eval-finetune = "job_engine.cli:eval_finetune_main"
+demo = "job_engine.cli:demo_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-job_engine = ["py.typed", "db/migrations/*.sql", "ui/*.html", "ui/*.css", "ui/*.js"]
+job_engine = ["py.typed", "db/migrations/*.sql", "ui/*.html", "ui/*.css", "ui/*.js", "ui/*.svg"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -52,3 +52,6 @@ jobs:
 
       - name: Fine-tune benchmark gate
         run: python -m job_engine eval-finetune --format markdown
+
+      - name: Fictional demo
+        run: python -m job_engine demo --format markdown

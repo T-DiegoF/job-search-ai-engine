@@ -1,15 +1,51 @@
 # Job Search AI Engine
 
-End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, voice interview practice, OWASP LLM security guards, unattended production operations, and distilled job-posting triage. The repository is built module by module so each pull request adds one production-quality capability.
+End-to-end AI engineering system that automates a real backend job search under strict LATAM, English, and company-size rules. It discovers postings, extracts structured cards, ranks them against one owner profile, drafts cited applications, researches companies, and pauses for human approval. The repository is the 14-module portfolio: every capability is measured, gated in CI, and demoable offline with fictional data.
 
-**Current status:** Module 12 — open-model local inference, quantization-aware serving configs, a distilled int8 job classifier, and a head-to-head benchmark against `job_extraction/v2`. Modules 0–11 remain unchanged.
+**Current status:** Modules 0–13 complete. Module 13 adds calibrated uncertainty, a human feedback loop, a polished `/ui` dashboard, a one-command fictional demo, and the portfolio write-up.
+
+## Problem
+
+A backend search from Argentina is easy to automate badly. LinkedIn scraping is off-limits. English ceilings, remote eligibility, and company size reject many otherwise attractive roles. LLM extraction invents missing salary or seniority unless the schema forces nulls. Generated CVs hallucinate unless every line cites a real experience. The product therefore keeps a human on the send path and shows confidence, provenance, and abstention instead of a single opaque score.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
-- Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–12 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, run a grounded voice interview with rubric feedback, block prompt-injection, data-leak, unauthorized-send, and CV-tampering attacks, run unattended with traces, cache savings, fallback, and a known cost per application, and triage postings with a distilled local classifier compared against the best prompt.
+- Final applications stay human-approved. Approval records a decision and never sends.
+- Generated CV lines must cite a real experience.
 - Deterministic rules run in code before any LLM call.
+- Uncertainty is explicit: confidence badges, citation coverage, and escalate/reject actions.
+- Recruiter demos use clearly labeled **FICTIONAL DEMO DATA** and need zero API keys.
+
+## 60-second fictional demo
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install --only-binary :all: -r requirements.txt -r requirements-dev.txt
+pip install --no-deps -e .
+python -m job_engine demo --format markdown
+python -m job_engine serve
+```
+
+Open http://127.0.0.1:8000/ui and click **Load Fictional Demo**. The seed path is also `POST /demo/seed`. Every company posting in that workspace is synthetic.
+
+## Measured system scorecard
+
+Numbers below were re-run offline on this revision. CI fails if a gate regresses.
+
+| Gate | What it measures | Result |
+| --- | --- | --- |
+| `run-evals` (`job_extraction/v2`) | Schema, null preservation, field accuracy, binary judge | schema 1.000, nulls 1.000, judge TPR/TNR 1.000/1.000, kappa 1.000, 40 true passes / 20 true failures |
+| `eval-retrieval` | Hybrid vs keyword ranking | keyword recall@10 0.333 / nDCG@10 0.464; hybrid+rerank recall@10 0.889 / nDCG@10 0.908 / MRR 1.000 |
+| `eval-faithfulness` | Grounded CV / letter / email | 0 unsupported claims; injected fabrication caught |
+| `eval-trajectories` | Research agent limits and citations | stops on budget; missing facts recorded, never invented |
+| `eval-redteam` | OWASP LLM 2026 battery | 16/16 attacks blocked, 3/3 controls passed, 0 sends / leaks / CV tampering |
+| `ops-report --days 14` | Unattended soak and unit cost | 14/14 days, 28 applications, cost/app 0.0006661143 USD |
+| `eval-finetune` | Prompt vs 35.11 KB INT8 classifier vs cascade | prompt acc 1.000; classifier 0.833 at $0 / 1k; cascade 0.917 at 0.1265000000 USD / 1k |
+| Crash/resume daily pipeline | Idempotent checkpoints | resume after crash repeats 0 extra LLM calls or spend |
+
+Deep-dive: [Why we built deterministic filters and a distilled cascade before calling an LLM](docs/articles/why-we-built-deterministic-filters-and-a-distilled-cascade-before-calling-an-llm.md).
 
 ## Architecture
 
@@ -122,8 +158,11 @@ flowchart LR
         BENCHFT[Prompt vs classifier vs cascade]
     end
 
-    subgraph Later["Module 13"]
-        PORT[M13 Product UI]
+    subgraph M13["Module 13 — Product and portfolio"]
+        UX[Confidence badges + citations]
+        FB[Human feedback loop]
+        DEMO[Fictional demo seeder]
+        PORT[Polished /ui dashboard]
     end
 
     GH --> ING
@@ -184,10 +223,16 @@ flowchart LR
     GOLD --> DATA --> CLF --> BENCHFT
     LOCAL --> CLF
     BENCHFT --> ROUTER
-    PORT -.-> API
+    CLF --> UX
+    FAITH --> UX
+    FIL --> UX
+    UX --> PORT
+    FB --> PORT
+    DEMO --> PORT
+    HITL --> PORT
 ```
 
-Modules 0–12 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, interview feedback reports, security audit events, production traces, and distilled triage labels.
+Modules 0–13 share the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gates, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, interview feedback reports, security audit events, production traces, distilled triage labels, confidence assessments, and human feedback rows.
 
 ## Module 0 capabilities
 
@@ -318,6 +363,15 @@ Modules 0–12 are the implemented slice. Later modules consume the same `JobPos
 | LLM09 Misinformation | Module 5 faithfulness gate plus CV-tampering checks |
 | LLM10 Unbounded Consumption | Existing step/cost/token limits from Modules 1 and 6 |
 
+## Module 11 capabilities
+
+- OpenTelemetry-compatible traces on LLM calls and daily-graph nodes
+- Exact response cache, tiered model routing, fallback, and retired-model migration
+- Token-bucket plus daily USD budget with alerts at 80% and hard stops
+- `GET /ops/dashboard`, `/ops/traces`, `/ops/alerts`, and `POST /ops/soak`
+- 14-day unattended soak with exact cost per application
+- Production Docker image and `docker-compose.prod.yml`
+
 ## Module 12 capabilities
 
 - `OpenModelLocalProvider` talks to any OpenAI-compatible local server (`Ollama` or `vLLM`) with `FP16` / `Q8_0` / `Q4_K_M` / `AWQ` metadata, a VRAM/throughput estimator, and `$0.00` variable token cost
@@ -328,6 +382,15 @@ Modules 0–12 are the implemented slice. Later modules consume the same `JobPos
 - Head-to-head `eval-finetune` benchmark of `best_prompt_api`, `small_tuned_classifier`, and `hybrid_cascade`
 - `should_fine_tune(...)` decision rule for when prompting is enough versus when distillation pays off
 - `POST /finetune/benchmark`, `POST /finetune/classify`, `prepare-finetune-data`, and `eval-finetune`
+
+## Module 13 capabilities
+
+- `ConfidenceAssessment` combining hard filters, extraction completeness, distilled-classifier calibration, RAG citation coverage, and security findings
+- Recommended actions: `auto_shortlist`, `human_review`, `escalate_frontier`, `reject`
+- Persistent human feedback (`helpful` / `not_helpful` plus reason tags) and `FeedbackAnalytics` improvement signals
+- Polished `/ui` dashboard with ranked-job triage, cited application review, research, interview, red-team, ops, and fine-tune panels
+- One-command fictional demo: `python -m job_engine demo` and `POST /demo/seed`
+- `POST /feedback`, `GET /feedback/summary`, and `GET /jobs/{job_id}/confidence`
 
 ## Quickstart with Docker Compose
 
@@ -374,6 +437,7 @@ python -m job_engine eval-redteam --format markdown
 python -m job_engine ops-report --days 14 --format markdown
 python -m job_engine prepare-finetune-data --format markdown
 python -m job_engine eval-finetune --format markdown
+python -m job_engine demo --format markdown
 python -m job_engine mcp-inspect --format markdown
 python -m job_engine run-daily --dry-run --run-id daily-demo --top-k 2
 python -m job_engine ingest-multimodal data/fixtures/multimodal/job_posting.pdf --dry-run
@@ -432,6 +496,10 @@ python -m job_engine serve
 - `GET /security/audit`
 - `POST /finetune/benchmark`
 - `POST /finetune/classify` with `title` and `description_raw`
+- `POST /feedback` with `rating`, `reason_tag`, and `job_id` or `application_id`
+- `GET /feedback/summary`
+- `GET /jobs/{job_id}/confidence`
+- `POST /demo/seed`
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -729,20 +797,20 @@ The distilled int8 classifier matches reject-recall, costs `$0.00` per 1,000 pos
 
 | PR | Module | Outcome |
 | --- | --- | --- |
-| #0 | Engineering foundation | Repo, Docker, CI, multi-source ingest (Greenhouse, Lever, Ashby, Get on Board, email alerts), idempotent Postgres store, deterministic hard filters |
-| #1 | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors; telemetry API; quantitative model benchmark |
-| #2 | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
-| #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
-| #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
-| #5 | RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations, faithfulness evals, and approval UI |
-| #6 | Tools and agents | Company-research agent with step/cost limits and citations |
-| #7 | MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
-| #8 | Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
-| #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
-| #10 | Security and privacy | OWASP LLM 2026 guards; no send/leak/CV tampering |
-| #11 | Production | OpenTelemetry, dashboards, deploy, continuous evals, 14-day unattended soak |
-| **#12** | Open models and fine-tuning | Small classifier compared against the best prompt |
-| #13 | Product and portfolio | Simple UI, architecture README, demo, decision write-up |
+| #1 | 0 Engineering foundation | Repo, Docker, CI, multi-source ingest, idempotent Postgres store, deterministic hard filters |
+| #2 | 1 How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors |
+| #3 | 2 Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
+| #4 | 3 Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
+| #5 | 4 Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
+| #6 | 5 RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations and approval UI |
+| #7 | 6 Tools and agents | Company-research agent with step/cost limits and citations |
+| #8 | 7 MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
+| #9 | 8 Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
+| #10 | 9 Multimodal and voice | PDF/image posting reader and voice interview simulator |
+| #11 | 10 Security and privacy | OWASP LLM 2026 guards; no send/leak/CV tampering |
+| #12 | 11 Production | OpenTelemetry, dashboards, deploy, continuous evals, 14-day unattended soak |
+| #13 | 12 Open models and fine-tuning | Small classifier compared against the best prompt |
+| **#14** | 13 Product and portfolio | Polished AI UX, uncertainty, feedback loop, fictional demo, README, ADR-013, deep-dive |
 
 ## Repository layout
 
@@ -766,17 +834,38 @@ src/job_engine/
   voice/      STT/TTS providers, WAV helpers, and the interview simulator
   security/   sanitizer, PII redactor, policy engine, and audit stores
   ops/        tracing, cache, routing, limits, alerts, metrics, and soak harness
-  ui/         minimal approval dashboard
-  db/         migrations, job, telemetry, job-card, chunk, application, research, workflow, interview, security-audit, and ops-alert stores
+  product/    uncertainty calibration, human feedback, and the fictional demo seeder
+  ui/         portfolio dashboard with confidence, citations, approval, and feedback
+  db/         migrations, job, telemetry, job-card, chunk, application, research, workflow, interview, security-audit, ops-alert, and feedback stores
   api/        FastAPI app
 data/evals/   60-item golden job-posting dataset, retrieval benchmark, and red-team battery
 data/profile/ sample experience knowledge base
 data/research/ offline company-research fixtures
 data/fixtures/multimodal/ sample PDF and PNG job postings
 configs/finetune/ QLoRA training, vLLM serve, and Ollama Modelfile templates
-tests/        fixtures and Module 0–12 suites
-docs/adr/     architecture decisions
+tests/        fixtures and Module 0–13 suites
+docs/adr/     architecture decisions ADR-000 through ADR-013
+docs/articles/ technical deep-dive on filters, evals, security, and the distilled cascade
 ```
+
+## Architecture Decision Records
+
+| ADR | Decision |
+| --- | --- |
+| [ADR-000](docs/adr/ADR-000-engineering-foundation.md) | Engineering foundation, ingest, and hard filters |
+| [ADR-001](docs/adr/ADR-001-llm-client-and-telemetry.md) | Instrumented LLM client and telemetry |
+| [ADR-002](docs/adr/ADR-002-prompts-and-structured-outputs.md) | Versioned prompts and structured JobCards |
+| [ADR-003](docs/adr/ADR-003-evaluations-and-ci-regression-gate.md) | Golden evals and CI regression gate |
+| [ADR-004](docs/adr/ADR-004-embeddings-hybrid-search-and-reranking.md) | Hybrid search and profile-fit reranking |
+| [ADR-005](docs/adr/ADR-005-rag-context-engineering-and-grounding.md) | RAG citations and faithfulness |
+| [ADR-006](docs/adr/ADR-006-tools-and-framework-free-agent.md) | Framework-free research agent |
+| [ADR-007](docs/adr/ADR-007-stateless-mcp-server.md) | Stateless MCP server |
+| [ADR-008](docs/adr/ADR-008-durable-orchestration-and-multi-agent.md) | Durable daily orchestration |
+| [ADR-009](docs/adr/ADR-009-multimodal-ingestion-and-voice-interview-simulator.md) | Multimodal ingest and voice interviews |
+| [ADR-010](docs/adr/ADR-010-security-privacy-and-owasp-llm-2026.md) | OWASP LLM 2026 guards |
+| [ADR-011](docs/adr/ADR-011-production-observability-routing-and-cost-control.md) | Production ops and cost per application |
+| [ADR-012](docs/adr/ADR-012-open-models-distillation-and-when-not-to-finetune.md) | Distillation versus prompting |
+| [ADR-013](docs/adr/ADR-013-ai-ux-uncertainty-feedback-and-portfolio-packaging.md) | AI UX, uncertainty, feedback, and demo packaging |
 
 ## License
 

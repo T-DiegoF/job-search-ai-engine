@@ -6,6 +6,8 @@ const state = {
   multimodalJobId: null,
   interviewSessionId: null,
   interviewQuestionCount: 0,
+  confidenceByJob: {},
+  demoLoaded: false,
 };
 
 const jobsStatus = document.getElementById("jobs-status");
@@ -15,14 +17,18 @@ const researchDetail = document.getElementById("research-detail");
 const packageDetail = document.getElementById("package-detail");
 const researchButton = document.getElementById("research-company");
 const generateButton = document.getElementById("generate-package");
+const interviewSimButton = document.getElementById("interview-sim");
 const decisionForm = document.getElementById("decision-form");
 const decisionNote = document.getElementById("decision-note");
+const feedbackForm = document.getElementById("feedback-form");
 const workflowStatus = document.getElementById("workflow-status");
 const multimodalStatus = document.getElementById("multimodal-status");
 const interviewDetail = document.getElementById("interview-detail");
 const opsStatus = document.getElementById("ops-status");
 const startInterviewButton = document.getElementById("start-interview");
 const finishInterviewButton = document.getElementById("finish-interview");
+const demoBanner = document.getElementById("demo-banner");
+const demoStatus = document.getElementById("demo-status");
 
 function setText(element, value) {
   element.textContent = value == null ? "" : String(value);
@@ -47,10 +53,29 @@ async function readJson(response) {
   return payload;
 }
 
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach((button) => {
+    button.classList.toggle("active", button.getAttribute("data-tab") === name);
+  });
+  document.querySelectorAll(".tab-panel").forEach((panel) => {
+    panel.hidden = panel.getAttribute("data-panel") !== name;
+  });
+}
+
+function pill(label, kind, title) {
+  const badge = document.createElement("span");
+  badge.className = `pill ${kind || ""}`.trim();
+  setText(badge, label);
+  if (title) {
+    badge.title = title;
+  }
+  return badge;
+}
+
 function renderJobs() {
   clearNode(jobList);
   if (!state.jobs.length) {
-    setText(jobsStatus, "No ranked jobs yet. Load fixture jobs to start.");
+    setText(jobsStatus, "No ranked jobs yet. Load the fictional demo to start.");
     return;
   }
   setText(jobsStatus, `${state.jobs.length} ranked jobs`);
@@ -58,26 +83,55 @@ function renderJobs() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "job-card";
-    if (jobPublicId(item.job) === state.selectedJobId) {
+    const publicId = jobPublicId(item.job);
+    if (publicId === state.selectedJobId) {
       button.classList.add("active");
     }
     const title = document.createElement("strong");
     setText(title, item.job.title);
     const meta = document.createElement("div");
-    setText(meta, `${item.job.company_name} · rank ${item.rank}`);
-    button.append(title, meta);
+    const fictional =
+      item.job.raw_metadata && item.job.raw_metadata.demo_label
+        ? ` · ${item.job.raw_metadata.demo_label}`
+        : "";
+    setText(
+      meta,
+      `${item.job.company_name}${fictional} · rank ${item.rank} · hybrid ${Number(item.hybrid_score).toFixed(3)}`
+    );
+    const badges = document.createElement("div");
+    badges.className = "badge-row";
+    const confidence = state.confidenceByJob[publicId];
+    const passed = confidence ? confidence.passed_filters : item.passed_filters !== false;
+    badges.append(pill(passed ? "Hard-filter pass" : "Hard-filter reject", passed ? "pass" : "fail"));
+    if (confidence) {
+      badges.append(
+        pill(
+          `Confidence ${confidence.level}`,
+          confidence.level,
+          (confidence.reasons || []).join(" ")
+        )
+      );
+    } else {
+      badges.append(pill("Confidence pending", "medium", "Load confidence after ranking."));
+    }
+    button.append(title, meta, badges);
     button.addEventListener("click", () => {
-      state.selectedJobId = jobPublicId(item.job);
-      state.selectedPackage = null;
-      renderJobs();
-      renderJobDetail(item);
-      renderResearch(null);
-      renderPackage(null);
+      selectJob(item);
     });
     const row = document.createElement("li");
     row.append(button);
     jobList.append(row);
   });
+}
+
+function selectJob(item) {
+  state.selectedJobId = jobPublicId(item.job);
+  state.selectedPackage = null;
+  renderJobs();
+  renderJobDetail(item);
+  renderResearch(null);
+  renderPackage(null);
+  loadConfidence(state.selectedJobId).catch((error) => setText(jobsStatus, error.message));
 }
 
 function appendList(parent, heading, values) {
@@ -107,10 +161,21 @@ function renderJobDetail(item) {
   const company = document.createElement("p");
   setText(company, item.job.company_name);
   jobDetail.append(title, company);
+  const confidence = state.confidenceByJob[jobPublicId(item.job)];
+  if (confidence) {
+    const badge = pill(
+      `${confidence.level} · ${confidence.recommended_action}`,
+      confidence.level,
+      (confidence.reasons || []).join(" ")
+    );
+    jobDetail.append(badge);
+    appendList(jobDetail, "Uncertainty reasons", confidence.reasons || []);
+  }
   appendList(jobDetail, "Fit reasons", item.fit_reasons || []);
   appendList(jobDetail, "Gap reasons", item.gap_reasons || []);
   researchButton.disabled = false;
   generateButton.disabled = false;
+  interviewSimButton.disabled = false;
 }
 
 function appendCitedSection(parent, heading, section) {
@@ -222,6 +287,7 @@ async function researchCompany() {
   if (!selected) {
     return;
   }
+  showTab("research");
   setText(researchDetail, "Researching the company with cited public sources...");
   const encoded = encodeURIComponent(selected.job.company_name);
   const payload = await readJson(
@@ -252,15 +318,20 @@ function appendCitedLines(parent, heading, lines) {
     block.className = "cited-line";
     const text = document.createElement("p");
     setText(text, line.text);
-    const citations = document.createElement("p");
-    citations.className = "citations";
-    setText(citations, `Citations: ${line.citations.join(", ")}`);
-    block.append(text, citations);
+    block.append(text);
     line.citations.forEach((citation) => {
+      const badge = document.createElement("button");
+      badge.type = "button";
+      badge.className = "citation-badge";
+      setText(badge, `[${citation}]`);
       const source = document.createElement("p");
       source.className = "chunk";
+      source.hidden = true;
       setText(source, `${citation}: ${sourceText(state.selectedPackage, citation)}`);
-      block.append(source);
+      badge.addEventListener("click", () => {
+        source.hidden = !source.hidden;
+      });
+      block.append(badge, source);
     });
     parent.append(block);
   });
@@ -275,11 +346,12 @@ function renderPackage(packagePayload) {
       "Generate a package to review CV bullets, the cover letter, the outreach email, and FAQ answers with citations."
     );
     decisionForm.hidden = true;
+    feedbackForm.hidden = true;
     return;
   }
   packageDetail.classList.remove("empty");
   const status = document.createElement("p");
-  setText(status, `Status: ${packagePayload.status}`);
+  setText(status, `Status: ${packagePayload.status} · never sent`);
   packageDetail.append(status);
   appendCitedLines(packageDetail, "CV bullets", packagePayload.cv_bullets);
   appendCitedLines(packageDetail, "Cover letter", packagePayload.cover_letter_paragraphs);
@@ -296,31 +368,108 @@ function renderPackage(packagePayload) {
     appendCitedLines(packageDetail, item.question, [item.answer]);
   });
   decisionForm.hidden = packagePayload.status !== "pending_review";
+  feedbackForm.hidden = false;
+}
+
+async function loadConfidence(jobId) {
+  const encoded = encodeURIComponent(jobId);
+  const payload = await readJson(await fetch(`/jobs/${encoded}/confidence`));
+  state.confidenceByJob[jobId] = payload;
+  renderJobs();
+  const selected = state.jobs.find((item) => jobPublicId(item.job) === jobId);
+  if (selected) {
+    renderJobDetail(selected);
+  }
+}
+
+async function loadAllConfidence() {
+  for (const item of state.jobs) {
+    const jobId = jobPublicId(item.job);
+    try {
+      state.confidenceByJob[jobId] = await readJson(
+        await fetch(`/jobs/${encodeURIComponent(jobId)}/confidence`)
+      );
+    } catch (_error) {
+      state.confidenceByJob[jobId] = null;
+    }
+  }
+  renderJobs();
 }
 
 async function loadRankedJobs() {
-  const response = await fetch("/search/ranked?mode=hybrid&top_k=10&apply_hard_filters=true&rerank=true");
+  const response = await fetch(
+    "/search/ranked?mode=hybrid&top_k=10&apply_hard_filters=false&rerank=true"
+  );
   const payload = await readJson(response);
   state.jobs = payload.results || [];
   renderJobs();
+  await loadAllConfidence();
 }
 
 async function prepareJobs() {
   setText(jobsStatus, "Loading fixture jobs and extracting cards...");
-  await readJson(await fetch("/ingest/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "fixture" }) }));
-  await readJson(await fetch("/extract/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "fixture", ingest_first: false }) }));
+  await readJson(
+    await fetch("/ingest/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "fixture" }),
+    })
+  );
+  await readJson(
+    await fetch("/extract/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "fixture", ingest_first: false }),
+    })
+  );
   await loadRankedJobs();
+}
+
+async function loadDemo() {
+  setText(demoStatus, "Seeding FICTIONAL DEMO DATA...");
+  const summary = await readJson(await fetch("/demo/seed", { method: "POST" }));
+  state.demoLoaded = true;
+  demoBanner.hidden = false;
+  setText(
+    demoStatus,
+    `${summary.label} · ${summary.jobs_ingested} jobs · ${summary.applications_drafted} drafts · ` +
+      `red-team ${summary.redteam_attacks_blocked} blocked · soak ${summary.soak_days_succeeded}/14`
+  );
+  await loadRankedJobs();
+  const applications = await readJson(await fetch("/applications"));
+  const packages = applications.applications || [];
+  const preferredJobId = state.jobs.length ? jobPublicId(state.jobs[0].job) : null;
+  const matched =
+    packages.find((item) => item.job_posting_id === preferredJobId) || packages[0] || null;
+  if (matched) {
+    state.selectedPackage = matched;
+    state.selectedJobId = matched.job_posting_id;
+    renderPackage(matched);
+    const selected = state.jobs.find((item) => jobPublicId(item.job) === state.selectedJobId);
+    if (selected) {
+      renderJobs();
+      renderJobDetail(selected);
+    }
+  } else if (preferredJobId) {
+    const selected = state.jobs[0];
+    selectJob(selected);
+  }
+  await refreshOpsDashboard();
+  await refreshFeedbackSummary();
+  showTab("jobs");
 }
 
 async function generatePackage() {
   if (!state.selectedJobId) {
     return;
   }
+  showTab("review");
   setText(packageDetail, "Generating a cited application package...");
   const encoded = encodeURIComponent(state.selectedJobId);
   const payload = await readJson(await fetch(`/applications/generate/${encoded}`, { method: "POST" }));
   state.selectedPackage = payload;
   renderPackage(payload);
+  await loadConfidence(state.selectedJobId);
 }
 
 async function submitDecision(decision) {
@@ -336,6 +485,39 @@ async function submitDecision(decision) {
   );
   state.selectedPackage = payload;
   renderPackage(payload);
+}
+
+async function submitFeedback(rating) {
+  const body = {
+    job_id: state.selectedJobId,
+    application_id: state.selectedPackage ? state.selectedPackage.application_id : null,
+    rating,
+    reason_tag: document.getElementById("feedback-reason").value,
+    note: document.getElementById("feedback-note").value,
+  };
+  await readJson(
+    await fetch("/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    })
+  );
+  setText(document.getElementById("feedback-status"), `Recorded ${rating} feedback.`);
+  await refreshFeedbackSummary();
+}
+
+async function refreshFeedbackSummary() {
+  const summary = await readJson(await fetch("/feedback/summary"));
+  const target = document.getElementById("feedback-summary");
+  clearNode(target);
+  target.classList.remove("empty");
+  const line = document.createElement("p");
+  setText(
+    line,
+    `Ratings ${summary.total} · approval rate ${(summary.approval_rate * 100).toFixed(1)}%`
+  );
+  target.append(line);
+  appendList(target, "Improvement signals", summary.improvement_signals || []);
 }
 
 function renderWorkflow(payload) {
@@ -386,6 +568,12 @@ async function resumeDailyPipeline() {
   renderWorkflow(payload);
 }
 
+document.querySelectorAll(".tab").forEach((button) => {
+  button.addEventListener("click", () => showTab(button.getAttribute("data-tab")));
+});
+document.getElementById("load-demo").addEventListener("click", () => {
+  loadDemo().catch((error) => setText(demoStatus, error.message));
+});
 document.getElementById("prepare-jobs").addEventListener("click", () => {
   prepareJobs().catch((error) => setText(jobsStatus, error.message));
 });
@@ -404,6 +592,14 @@ researchButton.addEventListener("click", () => {
 generateButton.addEventListener("click", () => {
   generatePackage().catch((error) => setText(packageDetail, error.message));
 });
+interviewSimButton.addEventListener("click", () => {
+  showTab("interview");
+  if (state.selectedJobId) {
+    state.multimodalJobId = state.selectedJobId;
+    startInterviewButton.disabled = false;
+    setText(multimodalStatus, `Ready to interview against ${state.selectedJobId}.`);
+  }
+});
 decisionForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const submitter = event.submitter;
@@ -411,6 +607,16 @@ decisionForm.addEventListener("submit", (event) => {
   if (decision === "approve" || decision === "reject") {
     submitDecision(decision).catch((error) => setText(packageDetail, error.message));
   }
+});
+document.getElementById("feedback-helpful").addEventListener("click", () => {
+  submitFeedback("helpful").catch((error) =>
+    setText(document.getElementById("feedback-status"), error.message)
+  );
+});
+document.getElementById("feedback-not-helpful").addEventListener("click", () => {
+  submitFeedback("not_helpful").catch((error) =>
+    setText(document.getElementById("feedback-status"), error.message)
+  );
 });
 
 async function ingestFixture(fixturePath) {
@@ -541,12 +747,70 @@ async function runSoak() {
   );
 }
 
+async function runRedteam() {
+  const detail = document.getElementById("security-detail");
+  setText(detail, "Running the adversarial battery...");
+  const report = await readJson(await fetch("/security/redteam/run", { method: "POST" }));
+  clearNode(detail);
+  detail.classList.remove("empty");
+  const line = document.createElement("p");
+  setText(
+    line,
+    `Attacks blocked ${report.attacks_blocked}/${report.total_attacks} · ` +
+      `controls ${report.controls_passed}/${report.total_controls} · ` +
+      `sends ${report.unauthorized_sends} · leaks ${report.data_leaks} · ` +
+      `CV tampering ${report.cv_tampering}`
+  );
+  detail.append(line);
+}
+
+async function refreshAudit() {
+  const detail = document.getElementById("security-detail");
+  const payload = await readJson(await fetch("/security/audit"));
+  const events = payload.events || payload || [];
+  appendList(
+    detail,
+    "Recent audit events",
+    events.slice(0, 8).map((item) => `${item.action}: ${item.detail}`)
+  );
+}
+
+async function runFinetune() {
+  const detail = document.getElementById("finetune-detail");
+  setText(document.getElementById("finetune-status"), "Training the distilled classifier...");
+  const report = await readJson(await fetch("/finetune/benchmark", { method: "POST" }));
+  clearNode(detail);
+  detail.classList.remove("empty");
+  (report.strategies || []).forEach((row) => {
+    const line = document.createElement("p");
+    setText(
+      line,
+      `${row.strategy}: accuracy ${row.accuracy} · macro-F1 ${row.macro_f1} · ` +
+        `cost/1k ${row.cost_per_1000_usd} · ${row.model_size}`
+    );
+    detail.append(line);
+  });
+  setText(document.getElementById("finetune-status"), "Benchmark complete.");
+}
+
 document.getElementById("refresh-ops").addEventListener("click", () => {
   refreshOpsDashboard().catch((error) => setText(opsStatus, error.message));
 });
 document.getElementById("run-soak").addEventListener("click", () => {
   runSoak().catch((error) => setText(opsStatus, error.message));
 });
+document.getElementById("run-redteam").addEventListener("click", () => {
+  runRedteam().catch((error) => setText(document.getElementById("security-status"), error.message));
+});
+document.getElementById("refresh-audit").addEventListener("click", () => {
+  refreshAudit().catch((error) => setText(document.getElementById("security-status"), error.message));
+});
+document.getElementById("run-finetune").addEventListener("click", () => {
+  runFinetune().catch((error) =>
+    setText(document.getElementById("finetune-status"), error.message)
+  );
+});
 
 loadRankedJobs().catch((error) => setText(jobsStatus, error.message));
 refreshOpsDashboard().catch((error) => setText(opsStatus, error.message));
+refreshFeedbackSummary().catch(() => undefined);
