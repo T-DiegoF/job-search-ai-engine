@@ -4,8 +4,23 @@ from __future__ import annotations
 
 import logging
 import sys
+from typing import Any
 
 import structlog
+
+
+class _CurrentStderrLogger:
+    """Write to the current process stderr so pytest capture cannot stale the stream."""
+
+    def msg(self, message: str) -> None:
+        sys.stderr.write(f"{message}\n")
+        sys.stderr.flush()
+
+    log = debug = info = warning = error = critical = exception = msg
+
+
+def _stderr_logger_factory(*_args: Any) -> _CurrentStderrLogger:
+    return _CurrentStderrLogger()
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -22,8 +37,8 @@ def configure_logging(level: str = "INFO") -> None:
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(numeric_level),
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
-        cache_logger_on_first_use=True,
+        logger_factory=_stderr_logger_factory,
+        cache_logger_on_first_use=False,
     )
 
 

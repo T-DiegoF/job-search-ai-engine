@@ -1,4 +1,4 @@
-"""FastAPI service for health, job listing, ingestion runs, and LLM telemetry."""
+"""FastAPI service for health, jobs, ingestion, LLM telemetry, and extraction."""
 
 from __future__ import annotations
 
@@ -6,10 +6,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from job_engine.config import Settings, get_settings
+from job_engine.db.cards import JobCardRepository
+from job_engine.db.cards_memory import InMemoryJobCardRepository
+from job_engine.db.cards_postgres import PostgresJobCardRepository
 from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
@@ -17,13 +20,19 @@ from job_engine.db.repository import JobListFilters, JobRepository
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
+from job_engine.domain.job_card import JobCard
 from job_engine.domain.models import IngestReport, JobPosting
+from job_engine.extract.factory import build_extraction_client
+from job_engine.extract.pipeline import JobCardExtractor
+from job_engine.extract.service import ExtractionService, ExtractRunReport
 from job_engine.filters.engine import HardFilterEngine, default_profile
 from job_engine.ingest.factory import build_connectors
 from job_engine.ingest.pipeline import IngestPipeline
+from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.models import LLMCallRecord, TelemetryListFilters, TelemetrySummary
 from job_engine.llm.telemetry import summarize_calls
 from job_engine.logging import configure_logging, get_logger
+from job_engine.prompts.registry import default_prompt_registry
 
 logger = get_logger(__name__)
 
@@ -72,11 +81,29 @@ class TelemetryListResponse(BaseModel):
     calls: list[LLMCallRecord]
 
 
+class ExtractRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["fixture", "offline", "live"] = "fixture"
+    prompt_version: str | None = None
+    model: str | None = None
+    apply_filters: bool = False
+    ingest_first: bool = True
+
+
+class JobCardResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    card: JobCard
+
+
 def create_app(
     *,
     settings: Settings | None = None,
     repository: JobRepository | None = None,
     telemetry_repository: TelemetryRepository | None = None,
+    card_repository: JobCardRepository | None = None,
+    llm_client: InstrumentedLLMClient | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn and tests."""
     settings = settings or get_settings()
@@ -85,30 +112,51 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         pool = None
+        owned_client = False
         if repository is not None:
             app.state.repository = repository
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
+            app.state.cards = card_repository or InMemoryJobCardRepository()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
             app.state.repository = PostgresJobRepository(pool)
             app.state.telemetry = telemetry_repository or PostgresTelemetryRepository(pool)
+            app.state.cards = card_repository or PostgresJobCardRepository(pool)
             app.state.pool = pool
         else:
             app.state.repository = InMemoryJobRepository()
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
+            app.state.cards = card_repository or InMemoryJobCardRepository()
+        if llm_client is not None:
+            app.state.llm_client = llm_client
+        else:
+            extract_mode = (
+                "fixture" if settings.llm_provider in {"mock", "offline"} else settings.llm_provider
+            )
+            app.state.llm_client = build_extraction_client(
+                settings,
+                app.state.telemetry,
+                mode=extract_mode,
+            )
+            owned_client = True
         app.state.settings = settings
         logger.info("api_started", storage="postgres" if settings.database_url else "memory")
         try:
             yield
         finally:
+            if owned_client:
+                await app.state.llm_client.aclose()
             if pool is not None:
                 await pool.close()
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.2.0",
-        description=("Module 0 ingestion and hard filters, plus Module 1 LLM telemetry endpoints."),
+        version="0.3.0",
+        description=(
+            "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
+            "and Module 2 structured job-card extraction."
+        ),
         lifespan=lifespan,
     )
 
@@ -206,6 +254,52 @@ def create_app(
     async def llm_telemetry_summary() -> TelemetrySummary:
         ledger: TelemetryRepository = app.state.telemetry
         return summarize_calls(await ledger.list_all())
+
+    @app.post("/extract/run", response_model=ExtractRunReport)
+    async def extract_run(payload: ExtractRunRequest | None = None) -> ExtractRunReport:
+        request = payload or ExtractRunRequest()
+        repo: JobRepository = app.state.repository
+        if request.ingest_first and request.mode == "fixture":
+            connectors, client = build_connectors(settings, mode="fixture")
+            try:
+                await IngestPipeline(connectors, repo).run()
+            finally:
+                if client is not None:
+                    await client.aclose()
+        prompt_version = request.prompt_version or settings.extraction_prompt_version
+        model = request.model or settings.llm_default_model
+        extractor = JobCardExtractor(
+            app.state.llm_client,
+            default_prompt_registry(),
+            default_model=model,
+            max_repair_retries=settings.extraction_max_repair_retries,
+        )
+        service = ExtractionService(
+            extractor,
+            repo,
+            app.state.cards,
+            filter_engine=HardFilterEngine(default_profile(settings)),
+        )
+        return await service.run(
+            prompt_version=prompt_version,
+            model=model,
+            apply_filters=request.apply_filters,
+        )
+
+    @app.get("/jobs/{job_id}/card", response_model=JobCardResponse)
+    async def get_job_card(
+        job_id: str,
+        prompt_version: str | None = None,
+    ) -> JobCardResponse:
+        repo: JobRepository = app.state.repository
+        job = await repo.get_by_public_id(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job posting not found")
+        cards: JobCardRepository = app.state.cards
+        card = await cards.get(job_id, prompt_version=prompt_version)
+        if card is None:
+            raise HTTPException(status_code=404, detail="Job card not found")
+        return JobCardResponse(card=card)
 
     return app
 

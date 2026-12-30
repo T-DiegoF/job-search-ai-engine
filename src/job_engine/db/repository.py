@@ -37,3 +37,6 @@ class JobRepository(Protocol):
 
     async def get_by_key(self, source: str, external_id: str) -> JobPosting | None:
         """Fetch a posting by its uniqueness key."""
+
+    async def get_by_public_id(self, job_posting_id: str) -> JobPosting | None:
+        """Fetch a posting by the public `<source>:<external_id>` identifier."""

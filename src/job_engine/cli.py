@@ -1,4 +1,4 @@
-"""CLI entrypoint for ingestion, the API server, and the LLM benchmark."""
+"""CLI entrypoint for ingestion, extraction, the API server, and the LLM benchmark."""
 
 from __future__ import annotations
 
@@ -8,6 +8,9 @@ import json
 from typing import Any
 
 from job_engine.config import Settings, get_settings
+from job_engine.db.cards import JobCardRepository
+from job_engine.db.cards_memory import InMemoryJobCardRepository
+from job_engine.db.cards_postgres import PostgresJobCardRepository
 from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
@@ -15,6 +18,9 @@ from job_engine.db.repository import JobListFilters, JobRepository
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
+from job_engine.extract.factory import build_extraction_client
+from job_engine.extract.pipeline import JobCardExtractor
+from job_engine.extract.service import ExtractionService
 from job_engine.filters.engine import HardFilterEngine, default_profile
 from job_engine.ingest.factory import build_connectors
 from job_engine.ingest.pipeline import IngestPipeline
@@ -31,12 +37,13 @@ from job_engine.llm.benchmark import (
 from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.factory import build_llm_client
 from job_engine.logging import configure_logging
+from job_engine.prompts.registry import default_prompt_registry
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-1 CLI",
+        description="Job Search AI Engine — Modules 0-2 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -92,6 +99,42 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Keep telemetry in memory even if DATABASE_URL is set",
     )
+
+    extract = sub.add_parser(
+        "extract-jobs",
+        help="Extract validated job cards from ingested postings",
+    )
+    extract.add_argument(
+        "--mode",
+        choices=("fixture", "offline", "live"),
+        default="fixture",
+        help="fixture/offline use the deterministic mock; live calls a provider",
+    )
+    extract.add_argument(
+        "--prompt-version",
+        default=None,
+        help="Prompt registry id such as job_extraction/v1",
+    )
+    extract.add_argument(
+        "--model",
+        default=None,
+        help="Model name recorded on each JobCard",
+    )
+    extract.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use in-memory repositories even if DATABASE_URL is set",
+    )
+    extract.add_argument(
+        "--apply-filters",
+        action="store_true",
+        help="Re-evaluate hard filters using extracted JobCard fields",
+    )
+    extract.add_argument(
+        "--skip-ingest",
+        action="store_true",
+        help="Extract already stored jobs without running fixture ingestion first",
+    )
     return parser
 
 
@@ -102,6 +145,27 @@ async def _repository_from_settings(dry_run: bool) -> tuple[JobRepository, Any]:
     pool = await create_pool(settings.database_url)
     await apply_migrations(pool)
     return PostgresJobRepository(pool), pool
+
+
+async def _stores_from_settings(
+    dry_run: bool,
+) -> tuple[JobRepository, JobCardRepository, TelemetryRepository, Any]:
+    settings = get_settings()
+    if dry_run or not settings.database_url:
+        return (
+            InMemoryJobRepository(),
+            InMemoryJobCardRepository(),
+            InMemoryTelemetryRepository(),
+            None,
+        )
+    pool = await create_pool(settings.database_url)
+    await apply_migrations(pool)
+    return (
+        PostgresJobRepository(pool),
+        PostgresJobCardRepository(pool),
+        PostgresTelemetryRepository(pool),
+        pool,
+    )
 
 
 async def _telemetry_from_settings(
@@ -192,6 +256,53 @@ async def _execute_benchmark(
         await client.aclose()
 
 
+async def run_extract_jobs(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    jobs, cards, telemetry, pool = await _stores_from_settings(args.dry_run)
+    extract_mode = args.mode
+    if args.mode == "live":
+        extract_mode = (
+            settings.llm_provider if settings.llm_provider in {"openai", "anthropic"} else "openai"
+        )
+    elif args.mode in {"fixture", "offline"}:
+        extract_mode = "fixture"
+    client = build_extraction_client(settings, telemetry, mode=extract_mode)
+    try:
+        if args.mode == "fixture" and not args.skip_ingest:
+            connectors, http_client = build_connectors(settings, mode="fixture")
+            try:
+                await IngestPipeline(connectors, jobs).run()
+            finally:
+                if http_client is not None:
+                    await http_client.aclose()
+        prompt_version = args.prompt_version or settings.extraction_prompt_version
+        model = args.model or settings.llm_default_model
+        extractor = JobCardExtractor(
+            client,
+            default_prompt_registry(),
+            default_model=model,
+            max_repair_retries=settings.extraction_max_repair_retries,
+        )
+        service = ExtractionService(
+            extractor,
+            jobs,
+            cards,
+            filter_engine=HardFilterEngine(default_profile(settings)),
+        )
+        report = await service.run(
+            prompt_version=prompt_version,
+            model=model,
+            apply_filters=args.apply_filters,
+        )
+        print(json.dumps(report.model_dump(mode="json"), indent=2, default=str))
+        return 0 if report.failed == 0 else 1
+    finally:
+        await client.aclose()
+        if pool is not None:
+            await pool.close()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -202,12 +313,19 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "llm-benchmark":
         raise SystemExit(asyncio.run(run_llm_benchmark(args)))
+    if args.command == "extract-jobs":
+        raise SystemExit(asyncio.run(run_extract_jobs(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
 def benchmark_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `llm-benchmark`."""
     main(["llm-benchmark", *(argv or [])])
+
+
+def extract_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `extract-jobs`."""
+    main(["extract-jobs", *(argv or [])])
 
 
 if __name__ == "__main__":

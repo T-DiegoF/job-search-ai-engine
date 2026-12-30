@@ -10,6 +10,7 @@ from typing import Any
 import asyncpg
 
 from job_engine.db.repository import JobListFilters
+from job_engine.domain.job_card import split_job_posting_id
 from job_engine.domain.models import (
     EnglishRequirement,
     JobPosting,
@@ -171,6 +172,13 @@ class PostgresJobRepository:
                 external_id,
             )
         return _row_to_job(row) if row is not None else None
+
+    async def get_by_public_id(self, job_posting_id: str) -> JobPosting | None:
+        try:
+            source, external_id = split_job_posting_id(job_posting_id)
+        except ValueError:
+            return None
+        return await self.get_by_key(source, external_id)
 
 
 async def create_pool(database_url: str) -> asyncpg.Pool:

@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     llm_mock_latency_ms: float = Field(default=0.0, alias="LLM_MOCK_LATENCY_MS")
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     anthropic_api_key: str | None = Field(default=None, alias="ANTHROPIC_API_KEY")
+    extraction_prompt_version: str = Field(
+        default="job_extraction/v1",
+        alias="EXTRACTION_PROMPT_VERSION",
+    )
+    extraction_max_repair_retries: int = Field(default=2, alias="EXTRACTION_MAX_REPAIR_RETRIES")
 
     @field_validator("openai_api_key", "anthropic_api_key", mode="before")
     @classmethod
