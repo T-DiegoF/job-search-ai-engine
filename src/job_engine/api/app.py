@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from decimal import Decimal
@@ -37,6 +38,9 @@ from job_engine.db.cards_postgres import PostgresJobCardRepository
 from job_engine.db.experience import ExperienceChunkRepository
 from job_engine.db.experience_memory import InMemoryExperienceChunkRepository
 from job_engine.db.experience_postgres import PostgresExperienceChunkRepository
+from job_engine.db.interviews import InterviewRepository
+from job_engine.db.interviews_memory import InMemoryInterviewRepository
+from job_engine.db.interviews_postgres import PostgresInterviewRepository
 from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
@@ -62,6 +66,11 @@ from job_engine.llm.telemetry import summarize_calls
 from job_engine.logging import configure_logging, get_logger
 from job_engine.mcp.runtime import runtime_from_app_state
 from job_engine.mcp.transport import handle_http_mcp
+from job_engine.multimodal.errors import MultimodalError
+from job_engine.multimodal.factory import build_document_ingestor, build_vision_provider
+from job_engine.multimodal.ingestor import DocumentIngestor
+from job_engine.multimodal.models import MultimodalIngestResult, VisionDetail
+from job_engine.multimodal.paths import confined_file, default_fixture_dir, validate_safe_name
 from job_engine.orchestration.checkpointer import Checkpointer
 from job_engine.orchestration.checkpointer_memory import InMemoryCheckpointer
 from job_engine.orchestration.checkpointer_postgres import PostgresCheckpointer
@@ -84,6 +93,19 @@ from job_engine.search.models import (
 )
 from job_engine.search.service import SearchService
 from job_engine.ui import UI_DIR
+from job_engine.voice.errors import InterviewConflictError, InterviewNotFoundError, VoiceError
+from job_engine.voice.factory import (
+    build_interview_simulator,
+    build_stt_provider,
+    build_tts_provider,
+)
+from job_engine.voice.models import (
+    InterviewFeedbackReport,
+    InterviewSession,
+    InterviewStartResult,
+    InterviewTurnResult,
+)
+from job_engine.voice.simulator import InterviewSimulator
 
 logger = get_logger(__name__)
 
@@ -166,6 +188,33 @@ class ResearchRunRequest(BaseModel):
     model: str | None = None
 
 
+class MultimodalIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fixture_path: str | None = None
+    filename: str | None = None
+    content_base64: str | None = None
+    vision_detail: VisionDetail = "low"
+    apply_filters: bool = True
+
+
+class InterviewStartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str
+    include_audio: bool = True
+
+
+class InterviewTurnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transcript: str | None = None
+    audio_wav_base64: str | None = None
+    interrupted: bool = False
+    barge_in_at_ms: float | None = Field(default=None, ge=0)
+    include_audio: bool = True
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -179,6 +228,7 @@ def create_app(
     research_repository: CompanyResearchRepository | None = None,
     checkpointer: Checkpointer | None = None,
     task_queue: TaskQueue | None = None,
+    interview_repository: InterviewRepository | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn and tests."""
     settings = settings or get_settings()
@@ -197,6 +247,7 @@ def create_app(
             app.state.research = research_repository or InMemoryCompanyResearchRepository()
             app.state.checkpointer = checkpointer or InMemoryCheckpointer()
             app.state.task_queue = task_queue or InMemoryTaskQueue()
+            app.state.interviews = interview_repository or InMemoryInterviewRepository()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
@@ -209,6 +260,7 @@ def create_app(
             app.state.pool = pool
             app.state.checkpointer = checkpointer or PostgresCheckpointer(pool)
             app.state.task_queue = task_queue or PostgresTaskQueue(pool)
+            app.state.interviews = interview_repository or PostgresInterviewRepository(pool)
         else:
             app.state.repository = InMemoryJobRepository()
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
@@ -218,6 +270,7 @@ def create_app(
             app.state.research = research_repository or InMemoryCompanyResearchRepository()
             app.state.checkpointer = checkpointer or InMemoryCheckpointer()
             app.state.task_queue = task_queue or InMemoryTaskQueue()
+            app.state.interviews = interview_repository or InMemoryInterviewRepository()
         app.state.latest_eval = None
         app.state.embedder = build_embedding_provider(settings)
         pool_for_search = pool if settings.database_url and repository is None else None
@@ -271,6 +324,30 @@ def create_app(
             app.state.llm_client,
             app.state.research,
         )
+        speech_mode = (
+            "fixture" if settings.llm_provider in {"mock", "offline"} else settings.llm_provider
+        )
+        app.state.vision = build_vision_provider(settings, mode=speech_mode)
+        app.state.stt = build_stt_provider(settings, mode=speech_mode)
+        app.state.tts = build_tts_provider(settings, mode=speech_mode)
+        app.state.multimodal = build_document_ingestor(
+            settings,
+            vision=app.state.vision,
+            jobs=app.state.repository,
+            cards=app.state.cards,
+            llm_client=app.state.llm_client,
+            telemetry=app.state.telemetry,
+        )
+        app.state.interview_simulator = build_interview_simulator(
+            settings,
+            jobs=app.state.repository,
+            cards=app.state.cards,
+            sessions=app.state.interviews,
+            llm_client=app.state.llm_client,
+            stt=app.state.stt,
+            tts=app.state.tts,
+            mode=speech_mode,
+        )
         app.state.settings = settings
         logger.info("api_started", storage="postgres" if settings.database_url else "memory")
         try:
@@ -278,19 +355,23 @@ def create_app(
         finally:
             if owned_client:
                 await app.state.llm_client.aclose()
+            await app.state.vision.aclose()
+            await app.state.stt.aclose()
+            await app.state.tts.aclose()
             await app.state.embedder.aclose()
             if pool is not None:
                 await pool.close()
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.9.0",
+        version="0.10.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
             "Module 4 hybrid search, Module 5 grounded applications, "
-            "Module 6 company research, Module 7 stateless MCP, and "
-            "Module 8 durable daily orchestration."
+            "Module 6 company research, Module 7 stateless MCP, "
+            "Module 8 durable daily orchestration, and "
+            "Module 9 multimodal ingest plus voice interviews."
         ),
         lifespan=lifespan,
     )
@@ -607,6 +688,69 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return await pipeline.describe(state.run_id)
 
+    @app.post("/multimodal/ingest")
+    async def multimodal_ingest(payload: MultimodalIngestRequest) -> MultimodalIngestResult:
+        ingestor: DocumentIngestor = app.state.multimodal
+        try:
+            file_bytes, filename = _multimodal_payload(payload, settings)
+            return await ingestor.ingest_bytes(
+                file_bytes,
+                filename=filename,
+                detail=payload.vision_detail,
+                apply_filters=payload.apply_filters,
+            )
+        except MultimodalError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/interviews/start")
+    async def start_interview(payload: InterviewStartRequest) -> InterviewStartResult:
+        simulator: InterviewSimulator = app.state.interview_simulator
+        try:
+            return await simulator.start(payload.job_id, include_audio=payload.include_audio)
+        except InterviewNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Job posting not found") from exc
+
+    @app.post("/interviews/{session_id}/turn")
+    async def interview_turn(
+        session_id: str,
+        payload: InterviewTurnRequest,
+    ) -> InterviewTurnResult:
+        simulator: InterviewSimulator = app.state.interview_simulator
+        audio_wav = _decode_optional_audio(payload.audio_wav_base64)
+        try:
+            return await simulator.submit_turn(
+                session_id,
+                transcript=payload.transcript,
+                audio_wav=audio_wav,
+                interrupted=payload.interrupted,
+                barge_in_at_ms=payload.barge_in_at_ms,
+                include_audio=payload.include_audio,
+            )
+        except InterviewNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Interview session not found") from exc
+        except (InterviewConflictError, VoiceError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/interviews/{session_id}/finish")
+    async def finish_interview(session_id: str) -> InterviewFeedbackReport:
+        simulator: InterviewSimulator = app.state.interview_simulator
+        try:
+            return await simulator.finish(session_id)
+        except InterviewNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Interview session not found") from exc
+        except InterviewConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/interviews/{session_id}")
+    async def get_interview(session_id: str) -> InterviewSession:
+        simulator: InterviewSimulator = app.state.interview_simulator
+        try:
+            return await simulator.get_session(session_id)
+        except InterviewNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Interview session not found") from exc
+        except VoiceError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:
         html = (UI_DIR / "index.html").read_text(encoding="utf-8")
@@ -625,6 +769,37 @@ def create_app(
 
 async def _workflow_pipeline(app: FastAPI, settings: Settings) -> DailyPipeline:
     return await pipeline_from_app_state(settings, app.state)
+
+
+def _multimodal_payload(
+    payload: MultimodalIngestRequest,
+    settings: Settings,
+) -> tuple[bytes, str]:
+    if payload.fixture_path:
+        base = settings.multimodal_fixtures_dir
+        if not base.is_absolute():
+            resolved_base = default_fixture_dir() if not base.exists() else base.resolve()
+        else:
+            resolved_base = base.resolve()
+        target = confined_file(resolved_base, payload.fixture_path)
+        return target.read_bytes(), target.name
+    if payload.content_base64 and payload.filename:
+        filename = validate_safe_name(payload.filename, field_name="filename")
+        try:
+            content = base64.b64decode(payload.content_base64, validate=True)
+        except Exception as exc:
+            raise MultimodalError("content_base64 is not valid base64") from exc
+        return content, filename
+    raise MultimodalError("provide fixture_path or filename plus content_base64")
+
+
+def _decode_optional_audio(audio_wav_base64: str | None) -> bytes | None:
+    if not audio_wav_base64:
+        return None
+    try:
+        return base64.b64decode(audio_wav_base64, validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="audio_wav_base64 is not valid base64") from exc
 
 
 app = create_app()
