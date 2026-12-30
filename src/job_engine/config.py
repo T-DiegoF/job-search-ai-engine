@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     research_max_cost_usd: Decimal = Field(default=Decimal("0.50"), alias="RESEARCH_MAX_COST_USD")
     mcp_auth_token: str | None = Field(default=None, alias="MCP_AUTH_TOKEN")
     mcp_auth_scopes: str = Field(default="read,draft", alias="MCP_AUTH_SCOPES")
+    daily_state_dir: Path = Field(default=Path(".job_engine/daily"), alias="DAILY_STATE_DIR")
 
     @field_validator("openai_api_key", "anthropic_api_key", "mcp_auth_token", mode="before")
     @classmethod

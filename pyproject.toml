@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "job-search-ai-engine"
-version = "0.8.0"
-description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, and MCP."
+version = "0.9.0"
+description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, MCP, and durable orchestration."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Diego Tapia" }]
@@ -42,6 +42,8 @@ research-company = "job_engine.cli:research_main"
 eval-trajectories = "job_engine.cli:trajectories_main"
 mcp-serve = "job_engine.cli:mcp_serve_main"
 mcp-inspect = "job_engine.cli:mcp_inspect_main"
+run-daily = "job_engine.cli:run_daily_main"
+resume-daily = "job_engine.cli:resume_daily_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

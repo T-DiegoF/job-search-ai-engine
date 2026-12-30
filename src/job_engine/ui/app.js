@@ -2,6 +2,7 @@ const state = {
   jobs: [],
   selectedJobId: null,
   selectedPackage: null,
+  workflowRunId: null,
 };
 
 const jobsStatus = document.getElementById("jobs-status");
@@ -13,6 +14,7 @@ const researchButton = document.getElementById("research-company");
 const generateButton = document.getElementById("generate-package");
 const decisionForm = document.getElementById("decision-form");
 const decisionNote = document.getElementById("decision-note");
+const workflowStatus = document.getElementById("workflow-status");
 
 function setText(element, value) {
   element.textContent = value == null ? "" : String(value);
@@ -328,8 +330,62 @@ async function submitDecision(decision) {
   renderPackage(payload);
 }
 
+function renderWorkflow(payload) {
+  if (!payload) {
+    setText(
+      workflowStatus,
+      "Start the durable pipeline to ingest, rank, research, draft, and pause for approval."
+    );
+    return;
+  }
+  state.workflowRunId = payload.run_id;
+  const pending = (payload.pending_approval_ids || []).length;
+  setText(
+    workflowStatus,
+    `Run ${payload.run_id} · ${payload.status} · node ${payload.current_node} · ` +
+      `${payload.llm_call_count} LLM calls · USD ${payload.total_cost_usd} · ` +
+      `${pending} pending approvals · sent=${payload.sent}`
+  );
+}
+
+async function startDailyPipeline() {
+  setText(workflowStatus, "Starting the durable daily pipeline...");
+  const payload = await readJson(
+    await fetch("/workflows/daily/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "fixture", top_k: 5 }),
+    })
+  );
+  renderWorkflow(payload);
+  await loadRankedJobs();
+}
+
+async function resumeDailyPipeline() {
+  if (!state.workflowRunId) {
+    setText(workflowStatus, "Start a daily run before resuming.");
+    return;
+  }
+  setText(workflowStatus, "Resuming the durable daily pipeline...");
+  const encoded = encodeURIComponent(state.workflowRunId);
+  const payload = await readJson(
+    await fetch(`/workflows/${encoded}/resume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+  );
+  renderWorkflow(payload);
+}
+
 document.getElementById("prepare-jobs").addEventListener("click", () => {
   prepareJobs().catch((error) => setText(jobsStatus, error.message));
+});
+document.getElementById("start-daily").addEventListener("click", () => {
+  startDailyPipeline().catch((error) => setText(workflowStatus, error.message));
+});
+document.getElementById("resume-daily").addEventListener("click", () => {
+  resumeDailyPipeline().catch((error) => setText(workflowStatus, error.message));
 });
 document.getElementById("refresh-jobs").addEventListener("click", () => {
   loadRankedJobs().catch((error) => setText(jobsStatus, error.message));
