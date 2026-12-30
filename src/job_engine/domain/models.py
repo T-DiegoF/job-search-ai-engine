@@ -20,6 +20,8 @@ class JobSource(StrEnum):
     EMAIL_BUMERAN = "email_bumeran"
     EMAIL_ZONAJOBS = "email_zonajobs"
     EMAIL_UNKNOWN = "email_unknown"
+    MULTIMODAL_PDF = "multimodal_pdf"
+    MULTIMODAL_IMAGE = "multimodal_image"
 
 
 class RemotePolicy(StrEnum):

@@ -82,6 +82,11 @@ class Settings(BaseSettings):
     mcp_auth_token: str | None = Field(default=None, alias="MCP_AUTH_TOKEN")
     mcp_auth_scopes: str = Field(default="read,draft", alias="MCP_AUTH_SCOPES")
     daily_state_dir: Path = Field(default=Path(".job_engine/daily"), alias="DAILY_STATE_DIR")
+    multimodal_fixtures_dir: Path = Field(
+        default=Path("data/fixtures/multimodal"),
+        alias="MULTIMODAL_FIXTURES_DIR",
+    )
+    vision_detail: str = Field(default="low", alias="VISION_DETAIL")
 
     @field_validator("openai_api_key", "anthropic_api_key", "mcp_auth_token", mode="before")
     @classmethod
