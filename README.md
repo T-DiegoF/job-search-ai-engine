@@ -2,13 +2,13 @@
 
 End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 3 — golden eval dataset, calibrated LLM judge, and CI regression gate. Modules 0–2 remain unchanged.
+**Current status:** Module 4 — embeddings, pgvector hybrid search, profile-fit reranking, and semantic deduplication. Modules 0–3 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–3 store postings, measure model calls, extract only stated facts, and fail CI when a prompt regresses.
+- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–4 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, and rank jobs against the owner profile.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -51,8 +51,15 @@ flowchart LR
         GATE[CI regression gate]
     end
 
-    subgraph Later["Modules 4–13"]
-        RANK[M4 Hybrid ranking]
+    subgraph M4["Module 4 — Hybrid search"]
+        EMB[Embedding provider]
+        HYB[BM25 + pgvector RRF]
+        RERANK[Profile-fit reranker]
+        DEDUP[Semantic dedup]
+        RETEVAL[recall@k / nDCG eval]
+    end
+
+    subgraph Later["Modules 5–13"]
         RAG[M5 RAG CV / letters]
         AGT[M6 Company research agent]
         MCP[M7 MCP server]
@@ -82,17 +89,20 @@ flowchart LR
     CLI --> PROMPT --> EXT
     EXT --> CARDS
     CARDS --> FIL
-    EXT --> GOLD --> CHECKS --> JUDGE --> GATE --> RANK
-    RANK --> RAG --> AGT --> ORC
+    EXT --> GOLD --> CHECKS --> JUDGE --> GATE
+    GATE --> EMB --> HYB --> RERANK --> RAG
+    HYB --> DEDUP
+    RERANK --> RETEVAL
+    RAG --> AGT --> ORC
     MCP -.-> DB
     MM -.-> EXT
     SEC -.-> ORC
     PROD -.-> API
-    FT -.-> RANK
+    FT -.-> RERANK
     UI -.-> API
 ```
 
-Modules 0–3 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, and eval gate.
+Modules 0–4 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, and ranked search results.
 
 ## Module 0 capabilities
 
@@ -135,6 +145,17 @@ Modules 0–3 are the implemented slice. Later modules consume the same `JobPost
 - Trace error analysis with a failure taxonomy and Markdown/JSON reports
 - `run-evals` CLI, `POST /evals/run`, `GET /evals/latest`, and a GitHub Actions regression gate
 
+## Module 4 capabilities
+
+- Async `EmbeddingProvider` with `OpenAIEmbeddingProvider` and an offline `DeterministicSemanticEmbedder`
+- Cosine similarity and L2-normalized vectors in a 1536-d space shared with pgvector
+- Postgres migration for HNSW embeddings plus `tsvector` GIN indexes, mirrored by an in-memory hybrid index
+- Keyword BM25, dense cosine retrieval, and Reciprocal Rank Fusion with Module 0 hard-filter pre-filtering
+- Profile-fit reranking that returns `fit_reasons` and `gap_reasons` for every posting
+- Cross-source semantic duplicate groups that keep every source URL
+- Labeled retrieval benchmark with `recall@k`, `nDCG@k`, and `MRR`
+- `GET /search/ranked`, `GET /jobs/duplicates`, `rank-jobs`, and `eval-retrieval`
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -145,7 +166,7 @@ docker compose up --build
 - API: http://localhost:8000/docs
 - Postgres: connection values come from `.env` (`POSTGRES_*` and `DATABASE_URL`)
 
-The Compose database uses `pgvector/pgvector:pg16` so Module 4 can add embeddings later.
+The Compose database uses `pgvector/pgvector:pg16` for Module 4 embeddings and hybrid search.
 
 ## Local development
 
@@ -173,6 +194,7 @@ ruff format --check .
 mypy src/job_engine tests
 pytest -q
 python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2 --dry-run
+python -m job_engine eval-retrieval --format markdown
 ```
 
 ### Live board ingestion
@@ -207,6 +229,8 @@ python -m job_engine serve
 - `GET /jobs/{job_id}/card` where `job_id` is `<source>:<external_id>`
 - `POST /evals/run` with optional `prompt_version`, `mode`, and `apply_gate`
 - `GET /evals/latest`
+- `GET /search/ranked?mode=hybrid&top_k=10&apply_hard_filters=true`
+- `GET /jobs/duplicates`
 
 ### LLM benchmark (Module 1 done-when criterion)
 
@@ -292,6 +316,27 @@ Sample offline run for `job_extraction/v2`:
 
 The degraded prompt fails the gate: null-preservation falls to 0.360 and English accuracy falls to 0.083, and `run-evals` exits non-zero.
 
+### Hybrid ranking (Module 4 done-when criterion)
+
+Offline retrieval evals need no API keys:
+
+```bash
+python -m job_engine rank-jobs --mode fixture --dry-run --search-mode hybrid --top-k 10
+python -m job_engine eval-retrieval --format markdown
+eval-retrieval --format json
+```
+
+Sample offline comparison on the labeled retrieval benchmark:
+
+| Mode | recall@5 | recall@10 | nDCG@5 | nDCG@10 | MRR |
+| --- | --- | --- | --- | --- | --- |
+| keyword | 0.222 | 0.333 | 0.485 | 0.464 | 1.000 |
+| vector | 0.222 | 0.556 | 0.553 | 0.650 | 1.000 |
+| hybrid | 0.222 | 0.444 | 0.553 | 0.603 | 1.000 |
+| hybrid_rerank | 0.556 | 0.889 | 0.842 | 0.908 | 1.000 |
+
+Hybrid search beats keyword-only retrieval on recall@10 and nDCG@k. Hybrid+rerank widens that gap by promoting backend/fintech fits and demoting keyword traps such as recruiting, writing, and frontend roles. `eval-retrieval` exits non-zero if that comparison fails.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -299,8 +344,8 @@ The degraded prompt fails the gate: null-preservation falls to 0.360 and English
 | #0 | Engineering foundation | Repo, Docker, CI, multi-source ingest (Greenhouse, Lever, Ashby, Get on Board, email alerts), idempotent Postgres store, deterministic hard filters |
 | #1 | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors; telemetry API; quantitative model benchmark |
 | #2 | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
-| **#3** | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
-| #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
+| #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
+| **#4** | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
 | #5 | RAG and context engineering | Grounded CV and cover-letter generation with citations |
 | #6 | Tools and agents | Company-research agent with step/cost limits and citations |
 | #7 | MCP | MCP server exposing jobs, cards, and applications |
@@ -321,11 +366,12 @@ src/job_engine/
   llm/        provider-agnostic client, pricing, benchmark
   prompts/    versioned prompt registry
   extract/    JobCard extraction, repair retries, mock responder
-  evals/      golden checks, judge, calibration, reports, and CI gate
+  evals/      golden checks, judge, calibration, reports, CI gate, and retrieval metrics
+  search/     embeddings, BM25/vector/hybrid index, reranker, and dedup
   db/         migrations, job, telemetry, and job-card repositories
   api/        FastAPI app
-data/evals/   60-item golden job-posting dataset
-tests/        fixtures and Module 0–3 suites
+data/evals/   60-item golden job-posting dataset and retrieval benchmark
+tests/        fixtures and Module 0–4 suites
 docs/adr/     architecture decisions
 ```
 
