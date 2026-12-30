@@ -1,6 +1,6 @@
 """Job Search AI Engine for discovery, ranking, applications, research, MCP,
 orchestration, multimodal ingest, voice interviews, security guards,
-and production observability.
+production observability, and distilled job-posting classification.
 """
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"

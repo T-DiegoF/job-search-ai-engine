@@ -41,6 +41,13 @@ from job_engine.extract.factory import build_extraction_client
 from job_engine.extract.pipeline import JobCardExtractor
 from job_engine.extract.service import ExtractionService
 from job_engine.filters.engine import HardFilterEngine, default_profile
+from job_engine.finetune.benchmark import run_finetune_benchmark
+from job_engine.finetune.dataset import export_finetune_dataset, prepare_finetune_dataset
+from job_engine.finetune.report import (
+    render_dataset_markdown,
+    render_finetune_json,
+    render_finetune_markdown,
+)
 from job_engine.ingest.factory import build_connectors
 from job_engine.ingest.pipeline import IngestPipeline
 from job_engine.llm.benchmark import (
@@ -85,7 +92,7 @@ from job_engine.voice.simulator import encode_candidate_wav
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-11 CLI",
+        description="Job Search AI Engine — Modules 0-12 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -488,6 +495,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ops_report.add_argument("--days", type=int, default=14, help="Number of simulated days")
     ops_report.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+
+    prepare = sub.add_parser(
+        "prepare-finetune-data",
+        help="Export stratified SFT JSONL splits and dataset quality stats",
+    )
+    prepare.add_argument(
+        "--output-dir",
+        default=None,
+        help="Directory for train/val/test JSONL exports",
+    )
+    prepare.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Stats format written to stdout",
+    )
+
+    finetune_eval = sub.add_parser(
+        "eval-finetune",
+        help="Train the distilled classifier and benchmark it against job_extraction/v2",
+    )
+    finetune_eval.add_argument(
         "--format",
         choices=("markdown", "json"),
         default="markdown",
@@ -1146,6 +1180,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_simulate_interview(args)))
     if args.command in {"ops-report", "simulate-soak"}:
         raise SystemExit(asyncio.run(run_ops_report(args)))
+    if args.command == "prepare-finetune-data":
+        raise SystemExit(asyncio.run(run_prepare_finetune_data(args)))
+    if args.command == "eval-finetune":
+        raise SystemExit(asyncio.run(run_eval_finetune(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -1227,6 +1265,47 @@ def simulate_interview_main(argv: list[str] | None = None) -> None:
 def ops_report_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `ops-report`."""
     main(["ops-report", *(argv or [])])
+
+
+def prepare_finetune_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `prepare-finetune-data`."""
+    main(["prepare-finetune-data", *(argv or [])])
+
+
+def eval_finetune_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `eval-finetune`."""
+    main(["eval-finetune", *(argv or [])])
+
+
+async def run_prepare_finetune_data(args: argparse.Namespace) -> int:
+    """Export stratified distillation splits and print quality stats."""
+    bundle = prepare_finetune_dataset()
+    export_finetune_dataset(bundle, args.output_dir)
+    if args.format == "json":
+        print(bundle.stats.model_dump_json(indent=2))
+    else:
+        print(render_dataset_markdown(bundle.stats), end="")
+    if bundle.stats.leakage_count:
+        return 1
+    return 0
+
+
+async def run_eval_finetune(args: argparse.Namespace) -> int:
+    """Train the small classifier and print the 3-way benchmark table."""
+    report = await run_finetune_benchmark()
+    if args.format == "json":
+        print(render_finetune_json(report))
+    else:
+        print(render_finetune_markdown(report), end="")
+    classifier = next(row for row in report.strategies if row.strategy == "small_tuned_classifier")
+    prompt = next(row for row in report.strategies if row.strategy == "best_prompt_api")
+    hybrid = next(row for row in report.strategies if row.strategy == "hybrid_cascade")
+    quality_ok = classifier.accuracy >= 0.75 and classifier.macro_f1 >= 0.70
+    cheaper = classifier.cost_per_1000_usd < prompt.cost_per_1000_usd
+    hybrid_ok = hybrid.macro_f1 + 1e-12 >= classifier.macro_f1
+    if not (quality_ok and cheaper and hybrid_ok and report.dataset.leakage_count == 0):
+        return 1
+    return 0
 
 
 async def run_ops_report(args: argparse.Namespace) -> int:
