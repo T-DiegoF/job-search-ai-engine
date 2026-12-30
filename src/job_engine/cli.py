@@ -77,6 +77,8 @@ from job_engine.orchestration.factory import DEFAULT_STATE_DIR, build_cli_pipeli
 from job_engine.orchestration.file_runtime import DailyRuntimeSnapshot
 from job_engine.orchestration.models import CrashPlan
 from job_engine.orchestration.paths import resolve_state_dir, validate_run_id
+from job_engine.product.demo import build_offline_demo_workspace, seed_demo_workspace
+from job_engine.product.report import render_demo_markdown
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.search.factory import build_embedding_provider, build_search_index
 from job_engine.search.models import RetrievalMode
@@ -92,7 +94,7 @@ from job_engine.voice.simulator import encode_candidate_wav
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-12 CLI",
+        description="Job Search AI Engine — Modules 0-13 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -499,6 +501,17 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("markdown", "json"),
         default="markdown",
         help="Report format written to stdout",
+    )
+
+    demo = sub.add_parser(
+        "demo",
+        help="Run the one-command fictional demo with zero API keys",
+    )
+    demo.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Summary format written to stdout",
     )
 
     prepare = sub.add_parser(
@@ -1184,6 +1197,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(run_prepare_finetune_data(args))
     if args.command == "eval-finetune":
         raise SystemExit(asyncio.run(run_eval_finetune(args)))
+    if args.command == "demo":
+        raise SystemExit(asyncio.run(run_demo(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -1277,6 +1292,11 @@ def eval_finetune_main(argv: list[str] | None = None) -> None:
     main(["eval-finetune", *(argv or [])])
 
 
+def demo_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `demo`."""
+    main(["demo", *(argv or [])])
+
+
 def run_prepare_finetune_data(args: argparse.Namespace) -> int:
     """Export stratified distillation splits and print quality stats."""
     bundle = prepare_finetune_dataset()
@@ -1306,6 +1326,25 @@ async def run_eval_finetune(args: argparse.Namespace) -> int:
     if not (quality_ok and cheaper and hybrid_ok and report.dataset.leakage_count == 0):
         return 1
     return 0
+
+
+async def run_demo(args: argparse.Namespace) -> int:
+    """Seed the fictional demo workspace and print a portfolio summary."""
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    workspace, client, embedder = await build_offline_demo_workspace(settings)
+    try:
+        summary = await seed_demo_workspace(workspace)
+        if args.format == "json":
+            print(json.dumps(summary.model_dump(mode="json"), indent=2, default=str))
+        else:
+            print(render_demo_markdown(summary), end="")
+        if summary.jobs_ingested == 0 or not summary.redteam_gate_passed or summary.sent:
+            return 1
+        return 0
+    finally:
+        await client.aclose()
+        await embedder.aclose()
 
 
 async def run_ops_report(args: argparse.Namespace) -> int:

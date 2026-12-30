@@ -38,6 +38,8 @@ from job_engine.db.cards_postgres import PostgresJobCardRepository
 from job_engine.db.experience import ExperienceChunkRepository
 from job_engine.db.experience_memory import InMemoryExperienceChunkRepository
 from job_engine.db.experience_postgres import PostgresExperienceChunkRepository
+from job_engine.db.feedback_memory import InMemoryFeedbackRepository
+from job_engine.db.feedback_postgres import PostgresFeedbackRepository
 from job_engine.db.interviews import InterviewRepository
 from job_engine.db.interviews_memory import InMemoryInterviewRepository
 from job_engine.db.interviews_postgres import PostgresInterviewRepository
@@ -97,6 +99,16 @@ from job_engine.orchestration.models import (
     DailyWorkflowStartRequest,
 )
 from job_engine.orchestration.queue import InMemoryTaskQueue, PostgresTaskQueue, TaskQueue
+from job_engine.product.demo import seed_demo_workspace, workspace_from_app_state
+from job_engine.product.feedback import FeedbackService
+from job_engine.product.inspect import JobNotFoundForConfidence, assess_stored_job
+from job_engine.product.models import (
+    ConfidenceAssessment,
+    DemoSummary,
+    FeedbackAnalytics,
+    FeedbackCreateRequest,
+    FeedbackRecord,
+)
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.rag.pipeline import RagPipeline
 from job_engine.search.factory import build_embedding_provider, build_search_index
@@ -277,6 +289,7 @@ def create_app(
             app.state.task_queue = task_queue or InMemoryTaskQueue()
             app.state.interviews = interview_repository or InMemoryInterviewRepository()
             app.state.security_audit = build_audit_repository()
+            app.state.feedback = InMemoryFeedbackRepository()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
@@ -291,6 +304,7 @@ def create_app(
             app.state.task_queue = task_queue or PostgresTaskQueue(pool)
             app.state.interviews = interview_repository or PostgresInterviewRepository(pool)
             app.state.security_audit = build_audit_repository(pool)
+            app.state.feedback = PostgresFeedbackRepository(pool)
         else:
             app.state.repository = InMemoryJobRepository()
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
@@ -302,7 +316,10 @@ def create_app(
             app.state.task_queue = task_queue or InMemoryTaskQueue()
             app.state.interviews = interview_repository or InMemoryInterviewRepository()
             app.state.security_audit = build_audit_repository()
+            app.state.feedback = InMemoryFeedbackRepository()
         app.state.latest_eval = None
+        app.state.latest_demo = None
+        app.state.feedback_service = FeedbackService(app.state.feedback)
         app.state.latest_redteam = None
         app.state.security_policy = set_default_policy_engine(
             SecurityPolicyEngine(app.state.security_audit)
@@ -403,7 +420,7 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.12.0",
+        version="0.14.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
@@ -412,8 +429,9 @@ def create_app(
             "Module 8 durable daily orchestration, "
             "Module 9 multimodal ingest plus voice interviews, "
             "Module 10 OWASP LLM security guards plus red-team evaluation, "
-            "Module 11 production observability, routing, caching, and alerts, and "
-            "Module 12 open-model local inference plus distilled job triage."
+            "Module 11 production observability, routing, caching, and alerts, "
+            "Module 12 open-model local inference plus distilled job triage, and "
+            "Module 13 AI UX, uncertainty, human feedback, and the fictional demo."
         ),
         lifespan=lifespan,
     )
@@ -864,6 +882,39 @@ def create_app(
         )
         return classifier.classify_posting(job)
 
+    @app.post("/feedback")
+    async def record_feedback(payload: FeedbackCreateRequest) -> FeedbackRecord:
+        service: FeedbackService = app.state.feedback_service
+        return await service.record(payload)
+
+    @app.get("/feedback/summary")
+    async def feedback_summary() -> FeedbackAnalytics:
+        service: FeedbackService = app.state.feedback_service
+        return await service.summarize()
+
+    @app.get("/jobs/{job_id}/confidence")
+    async def job_confidence(job_id: str) -> ConfidenceAssessment:
+        try:
+            return await assess_stored_job(
+                job_id,
+                jobs=app.state.repository,
+                cards=app.state.cards,
+                applications=app.state.applications_service,
+                filter_engine=HardFilterEngine(default_profile(settings)),
+            )
+        except JobNotFoundForConfidence as exc:
+            raise HTTPException(status_code=404, detail="Job posting not found") from exc
+
+    @app.post("/demo/seed")
+    async def seed_demo() -> DemoSummary:
+        workspace = workspace_from_app_state(settings, app.state)
+        summary = await seed_demo_workspace(workspace)
+        app.state.latest_demo = summary
+        app.state.last_soak = await run_soak(days=14)
+        pool = getattr(app.state, "pool", None)
+        app.state.ops = build_ops_runtime(pool, guards_enabled=True)
+        return summary
+
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:
         html = (UI_DIR / "index.html").read_text(encoding="utf-8")
@@ -876,6 +927,14 @@ def create_app(
     @app.get("/ui/app.js")
     async def approval_ui_script() -> FileResponse:
         return FileResponse(UI_DIR / "app.js", media_type="text/javascript")
+
+    @app.get("/ui/favicon.svg")
+    async def approval_ui_favicon() -> FileResponse:
+        return FileResponse(UI_DIR / "favicon.svg", media_type="image/svg+xml")
+
+    @app.get("/favicon.ico")
+    async def favicon() -> FileResponse:
+        return FileResponse(UI_DIR / "favicon.svg", media_type="image/svg+xml")
 
     return app
 
