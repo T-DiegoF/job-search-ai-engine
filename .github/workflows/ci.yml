@@ -34,3 +34,6 @@ jobs:
 
       - name: Pytest
         run: pytest -q
+
+      - name: Eval regression gate
+        run: python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2 --dry-run

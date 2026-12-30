@@ -1,4 +1,4 @@
-"""FastAPI service for health, jobs, ingestion, LLM telemetry, and extraction."""
+"""FastAPI service for health, jobs, ingestion, LLM telemetry, extraction, and evals."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
 from job_engine.domain.job_card import JobCard
 from job_engine.domain.models import IngestReport, JobPosting
+from job_engine.evals.models import EvalRunResult
+from job_engine.evals.runner import DEFAULT_EVAL_PROMPT_ID, run_evals
 from job_engine.extract.factory import build_extraction_client
 from job_engine.extract.pipeline import JobCardExtractor
 from job_engine.extract.service import ExtractionService, ExtractRunReport
@@ -97,6 +99,15 @@ class JobCardResponse(BaseModel):
     card: JobCard
 
 
+class EvalRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["offline", "live"] = "offline"
+    prompt_version: str = DEFAULT_EVAL_PROMPT_ID
+    model: str | None = None
+    apply_gate: bool = True
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -128,6 +139,7 @@ def create_app(
             app.state.repository = InMemoryJobRepository()
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
             app.state.cards = card_repository or InMemoryJobCardRepository()
+        app.state.latest_eval = None
         if llm_client is not None:
             app.state.llm_client = llm_client
         else:
@@ -152,10 +164,10 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.3.0",
+        version="0.4.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
-            "and Module 2 structured job-card extraction."
+            "Module 2 structured job-card extraction, and Module 3 evaluations."
         ),
         lifespan=lifespan,
     )
@@ -300,6 +312,27 @@ def create_app(
         if card is None:
             raise HTTPException(status_code=404, detail="Job card not found")
         return JobCardResponse(card=card)
+
+    @app.post("/evals/run", response_model=EvalRunResult)
+    async def evals_run(payload: EvalRunRequest | None = None) -> EvalRunResult:
+        request = payload or EvalRunRequest()
+        result = await run_evals(
+            prompt_version=request.prompt_version,
+            mode=request.mode,
+            model=request.model or settings.llm_default_model,
+            settings=settings,
+            telemetry=app.state.telemetry,
+            apply_gate=request.apply_gate,
+        )
+        app.state.latest_eval = result
+        return result
+
+    @app.get("/evals/latest", response_model=EvalRunResult)
+    async def evals_latest() -> EvalRunResult:
+        latest = app.state.latest_eval
+        if not isinstance(latest, EvalRunResult):
+            raise HTTPException(status_code=404, detail="No eval run has been recorded yet")
+        return latest
 
     return app
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "job-search-ai-engine"
-version = "0.3.0"
+version = "0.4.0"
 description = "End-to-end AI engineering system for multi-source job discovery, deterministic filtering, and later LLM-powered ranking."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -34,6 +34,7 @@ dev = [
 job-engine = "job_engine.cli:main"
 llm-benchmark = "job_engine.cli:benchmark_main"
 extract-jobs = "job_engine.cli:extract_main"
+run-evals = "job_engine.cli:evals_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
