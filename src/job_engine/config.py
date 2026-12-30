@@ -67,6 +67,7 @@ class Settings(BaseSettings):
         alias="EXTRACTION_PROMPT_VERSION",
     )
     extraction_max_repair_retries: int = Field(default=2, alias="EXTRACTION_MAX_REPAIR_RETRIES")
+    evals_dataset_path: str | None = Field(default=None, alias="EVALS_DATASET_PATH")
 
     @field_validator("openai_api_key", "anthropic_api_key", mode="before")
     @classmethod
