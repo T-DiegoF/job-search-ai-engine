@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from job_engine.db.repository import JobListFilters
+from job_engine.domain.job_card import split_job_posting_id
 from job_engine.domain.models import JobPosting, UpsertResult
 
 
@@ -56,6 +57,13 @@ class InMemoryJobRepository:
 
     async def get_by_key(self, source: str, external_id: str) -> JobPosting | None:
         return self._jobs.get((source, external_id))
+
+    async def get_by_public_id(self, job_posting_id: str) -> JobPosting | None:
+        try:
+            source, external_id = split_job_posting_id(job_posting_id)
+        except ValueError:
+            return None
+        return await self.get_by_key(source, external_id)
 
     def snapshot_keys(self) -> set[tuple[str, str]]:
         """Return uniqueness keys currently stored. Test helper."""
