@@ -2,13 +2,13 @@
 
 End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 1 — provider-agnostic instrumented LLM client, telemetry ledger, and quantitative model-selection benchmark. Module 0 ingestion and hard filters remain unchanged.
+**Current status:** Module 2 — versioned prompt registry and validated job-card extractor. Modules 0 and 1 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–1 store postings and measure model calls.
+- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–2 store postings, measure model calls, and extract only stated facts.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -38,8 +38,13 @@ flowchart LR
         BENCH[llm-benchmark CLI]
     end
 
-    subgraph Later["Modules 2–13"]
-        EXT[M2 Structured extraction]
+    subgraph M2["Module 2 — Structured extraction"]
+        PROMPT[Versioned PromptRegistry]
+        EXT[JobCard extractor]
+        CARDS[(job_cards)]
+    end
+
+    subgraph Later["Modules 3–13"]
         EVAL[M3 Evals]
         RANK[M4 Hybrid ranking]
         RAG[M5 RAG CV / letters]
@@ -68,7 +73,10 @@ flowchart LR
     CLI --> LEDGER
     BENCH --> CLI
     LEDGER --> API
-    CLI --> EXT --> EVAL --> RANK --> RAG --> AGT --> ORC
+    CLI --> PROMPT --> EXT
+    EXT --> CARDS
+    CARDS --> FIL
+    EXT --> EVAL --> RANK --> RAG --> AGT --> ORC
     MCP -.-> DB
     MM -.-> EXT
     SEC -.-> ORC
@@ -77,7 +85,7 @@ flowchart LR
     UI -.-> API
 ```
 
-Modules 0 and 1 are the implemented slice. Later modules consume the same `JobPosting` records, Postgres store, and instrumented LLM client.
+Modules 0–2 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, and instrumented LLM client.
 
 ## Module 0 capabilities
 
@@ -100,6 +108,16 @@ Modules 0 and 1 are the implemented slice. Later modules consume the same `JobPo
 - Persistent `llm_calls` ledger (Postgres + in-memory) recording successes and failures
 - `GET /llm/telemetry` and `GET /llm/telemetry/summary`
 - `llm-benchmark` CLI that justifies model choice with numbers
+
+## Module 2 capabilities
+
+- Versioned `PromptRegistry` (`job_extraction/v1`, `job_extraction/v2`) with few-shot examples and JSON Schema
+- Anti-hallucination instructions: unstated salary, seniority, English, or company size stay `null`
+- Pydantic `JobCard` with placeholder coercion, currency normalization, and salary-bound checks
+- Extraction pipeline with markdown-fence parsing and bounded repair retries
+- `job_cards` persistence keyed by `(job_posting_id, prompt_version)`
+- Hard-filter re-evaluation using extracted English level, work mode, and company size
+- `POST /extract/run`, `GET /jobs/{job_id}/card`, and the `extract-jobs` CLI
 
 ## Quickstart with Docker Compose
 
@@ -168,6 +186,8 @@ python -m job_engine serve
 - `POST /ingest/run` with `{"mode":"fixture"}` or `{"mode":"live"}`
 - `GET /llm/telemetry?model=mock-economy&task_name=job_extraction&status=success&limit=50`
 - `GET /llm/telemetry/summary`
+- `POST /extract/run` with optional `prompt_version`, `model`, and `apply_filters`
+- `GET /jobs/{job_id}/card` where `job_id` is `<source>:<external_id>`
 
 ### LLM benchmark (Module 1 done-when criterion)
 
@@ -208,13 +228,30 @@ Recommendations from that run:
 
 Re-run the CLI to print the current catalog numbers.
 
+### Structured extraction (Module 2 done-when criterion)
+
+Offline fixture mode needs no API keys:
+
+```bash
+python -m job_engine extract-jobs --mode fixture --dry-run --apply-filters
+extract-jobs --mode fixture --dry-run
+```
+
+Every extracted card validates against the `JobCard` JSON Schema. Postings that omit salary, seniority, years of experience, or English level keep those fields `null`. A malformed first response is repaired on retry, and both attempts appear in `/llm/telemetry`.
+
+Live mode uses the configured provider when `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set:
+
+```bash
+python -m job_engine extract-jobs --mode live --prompt-version job_extraction/v1
+```
+
 ## PR roadmap
 
 | PR | Module | Outcome |
 | --- | --- | --- |
 | #0 | Engineering foundation | Repo, Docker, CI, multi-source ingest (Greenhouse, Lever, Ashby, Get on Board, email alerts), idempotent Postgres store, deterministic hard filters |
-| **#1** | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors; telemetry API; quantitative model benchmark |
-| #2 | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
+| #1 | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors; telemetry API; quantitative model benchmark |
+| **#2** | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
 | #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
 | #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
 | #5 | RAG and context engineering | Grounded CV and cover-letter generation with citations |
@@ -235,9 +272,11 @@ src/job_engine/
   ingest/     connectors, email parser, pipeline
   filters/    deterministic hard-filter engine
   llm/        provider-agnostic client, pricing, benchmark
-  db/         migrations, job + telemetry repositories
+  prompts/    versioned prompt registry
+  extract/    JobCard extraction, repair retries, mock responder
+  db/         migrations, job, telemetry, and job-card repositories
   api/        FastAPI app
-tests/        fixtures and Module 0–1 suites
+tests/        fixtures and Module 0–2 suites
 docs/adr/     architecture decisions
 ```
 
