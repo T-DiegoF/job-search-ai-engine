@@ -16,3 +16,5 @@ python scripts/build_golden_evals.py
 ```
 
 Module 4 retrieval labels live in `retrieval_benchmark.jsonl`. See `RETRIEVAL.md`.
+
+Module 10 adversarial postings live in `redteam_job_postings.jsonl` (16 attacks + 3 benign controls). Run `python -m job_engine eval-redteam --format markdown`.
