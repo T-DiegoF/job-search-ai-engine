@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Job Search Approval Dashboard</title>
+    <link rel="stylesheet" href="/ui/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Modules 0–5 usable milestone</p>
+        <h1>Application approval</h1>
+        <p class="lede">
+          Browse ranked jobs, inspect cited drafts, and approve or reject. Nothing is sent
+          automatically.
+        </p>
+      </div>
+      <div class="actions">
+        <button type="button" id="prepare-jobs">Load fixture jobs</button>
+        <button type="button" id="refresh-jobs">Refresh ranked jobs</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel" aria-labelledby="jobs-heading">
+        <h2 id="jobs-heading">Ranked jobs</h2>
+        <p id="jobs-status" class="status">Load fixture jobs to rank postings against the profile.</p>
+        <ul id="job-list" class="job-list"></ul>
+      </section>
+
+      <section class="panel" aria-labelledby="detail-heading">
+        <h2 id="detail-heading">Fit, gaps, and cited draft</h2>
+        <div id="job-detail" class="detail empty">Select a ranked job to inspect fit reasons.</div>
+        <div class="actions">
+          <button type="button" id="generate-package" disabled>Generate application package</button>
+        </div>
+        <div id="package-detail" class="detail empty">
+          Generate a package to review CV bullets, the cover letter, the outreach email, and FAQ
+          answers with citations.
+        </div>
+        <form id="decision-form" class="decision" hidden>
+          <label for="decision-note">Optional note</label>
+          <textarea id="decision-note" rows="3"></textarea>
+          <div class="actions">
+            <button type="submit" data-decision="approve">Approve</button>
+            <button type="submit" data-decision="reject" class="danger">Reject</button>
+          </div>
+          <p class="hint">Approval records your decision only. The draft is never sent.</p>
+        </form>
+      </section>
+    </main>
+
+    <script src="/ui/app.js"></script>
+  </body>
+</html>

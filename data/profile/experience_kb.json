@@ -1,0 +1,142 @@
+{
+  "profile_label": "Sample backend/fintech portfolio (fictional template data)",
+  "disclaimer": "These entries are fictional, genericized sample experience for portfolio demos. They are not a real employment history.",
+  "entries": [
+    {
+      "source_id": "exp:fintech-wallet-api",
+      "kind": "project",
+      "title": "Fintech wallet API",
+      "organization": "Northwind Payments (sample)",
+      "role": "Senior Backend Engineer",
+      "start": "2022-03",
+      "end": "2025-11",
+      "domain": "fintech",
+      "tech_stack": ["Node.js", "NestJS", "TypeScript", "PostgreSQL", "Redis", "AWS"],
+      "metrics": ["12000 TPS", "40ms p99", "99.95% uptime"],
+      "sections": {
+        "summary": "Designed and operated a NestJS wallet API for Northwind Payments that posted balances in PostgreSQL and cached hot account reads in Redis.",
+        "responsibilities": "Owned Node.js and TypeScript services for deposits, withdrawals, and peer transfers. Added idempotent payment intents and AWS-hosted workers for settlement retries.",
+        "outcomes": "Sustained 12000 TPS with 40ms p99 latency and 99.95% uptime on the wallet API during peak payroll windows."
+      }
+    },
+    {
+      "source_id": "exp:event-driven-sqs",
+      "kind": "project",
+      "title": "Event-driven settlement pipeline",
+      "organization": "Northwind Payments (sample)",
+      "role": "Senior Backend Engineer",
+      "start": "2023-01",
+      "end": "2025-11",
+      "domain": "fintech",
+      "tech_stack": ["AWS", "SQS", "Node.js", "TypeScript"],
+      "metrics": ["3.2 million events/day"],
+      "sections": {
+        "summary": "Built an event-driven settlement pipeline on AWS SQS so wallet postings could fan out to ledger, notification, and reconciliation consumers.",
+        "responsibilities": "Implemented Node.js and TypeScript consumers with dead-letter queues, visibility timeouts, and exactly-once settlement markers.",
+        "outcomes": "Processed 3.2 million events/day with replayable SQS queues and no duplicate ledger posts after consumer retries."
+      }
+    },
+    {
+      "source_id": "exp:python-django-payments",
+      "kind": "role",
+      "title": "Django payments reconciliation",
+      "organization": "Andes Ledger (sample)",
+      "role": "Backend Engineer",
+      "start": "2020-06",
+      "end": "2022-02",
+      "domain": "fintech",
+      "tech_stack": ["Python", "Django", "PostgreSQL"],
+      "metrics": ["6 hours to 25 minutes"],
+      "sections": {
+        "summary": "Maintained a Python Django payments service that reconciled processor files against PostgreSQL ledger rows for Andes Ledger.",
+        "responsibilities": "Wrote Django management commands and PostgreSQL queries that matched settlement files, flagged mismatches, and exported daily close reports.",
+        "outcomes": "Cut nightly reconciliation from 6 hours to 25 minutes by batching Django jobs and indexing PostgreSQL settlement keys."
+      }
+    },
+    {
+      "source_id": "exp:nestjs-ledger-service",
+      "kind": "project",
+      "title": "Double-entry ledger service",
+      "organization": "Northwind Payments (sample)",
+      "role": "Senior Backend Engineer",
+      "start": "2022-09",
+      "end": "2024-12",
+      "domain": "fintech",
+      "tech_stack": ["NestJS", "TypeScript", "PostgreSQL"],
+      "metrics": ["8 million postings/month"],
+      "sections": {
+        "summary": "Implemented a NestJS double-entry ledger that stored immutable postings in PostgreSQL for wallet and card products.",
+        "responsibilities": "Modeled debit and credit accounts, enforced balanced journals in TypeScript, and exposed NestJS read APIs for finance operations.",
+        "outcomes": "Recorded 8 million postings/month with balanced journals and audit-ready PostgreSQL history."
+      }
+    },
+    {
+      "source_id": "exp:redis-rate-limiter",
+      "kind": "project",
+      "title": "Redis payment rate limiter",
+      "organization": "Northwind Payments (sample)",
+      "role": "Senior Backend Engineer",
+      "start": "2023-04",
+      "end": "2024-08",
+      "domain": "fintech",
+      "tech_stack": ["Redis", "Node.js", "TypeScript"],
+      "metrics": ["1.4 million abusive requests/month"],
+      "sections": {
+        "summary": "Added a Redis sliding-window rate limiter in front of Node.js wallet endpoints to stop credential stuffing and payout abuse.",
+        "responsibilities": "Implemented TypeScript middleware that counted attempts in Redis and returned deterministic 429 responses without touching PostgreSQL.",
+        "outcomes": "Blocked 1.4 million abusive requests/month while keeping legitimate wallet traffic on the Node.js API."
+      }
+    },
+    {
+      "source_id": "exp:aws-ecs-platform",
+      "kind": "project",
+      "title": "AWS ECS deploy platform",
+      "organization": "Northwind Payments (sample)",
+      "role": "Senior Backend Engineer",
+      "start": "2022-05",
+      "end": "2025-06",
+      "domain": "platform",
+      "tech_stack": ["AWS", "ECS", "Docker"],
+      "metrics": ["45 minutes to 8 minutes"],
+      "sections": {
+        "summary": "Moved NestJS and Django services onto AWS ECS with Docker images and health-checked rolling deploys.",
+        "responsibilities": "Wrote Dockerfiles, ECS task definitions, and deploy scripts that promoted images after automated smoke checks.",
+        "outcomes": "Reduced production deploy time from 45 minutes to 8 minutes on AWS ECS."
+      }
+    },
+    {
+      "source_id": "exp:postgres-reporting",
+      "kind": "project",
+      "title": "PostgreSQL finance reporting",
+      "organization": "Andes Ledger (sample)",
+      "role": "Backend Engineer",
+      "start": "2021-02",
+      "end": "2022-02",
+      "domain": "fintech",
+      "tech_stack": ["PostgreSQL", "Python"],
+      "metrics": ["200ms"],
+      "sections": {
+        "summary": "Built Python reporting jobs that queried PostgreSQL ledger tables for daily cash and fee dashboards.",
+        "responsibilities": "Added covering indexes, materialized daily snapshots, and Python exporters used by finance analysts.",
+        "outcomes": "Kept dashboard queries under 200ms on PostgreSQL after snapshot tables replaced live ledger scans."
+      }
+    },
+    {
+      "source_id": "exp:mongodb-audit-trail",
+      "kind": "project",
+      "title": "MongoDB audit trail",
+      "organization": "Northwind Payments (sample)",
+      "role": "Senior Backend Engineer",
+      "start": "2023-08",
+      "end": "2025-03",
+      "domain": "fintech",
+      "tech_stack": ["MongoDB", "Node.js", "TypeScript"],
+      "metrics": ["18-month audit retention"],
+      "sections": {
+        "summary": "Stored immutable wallet audit events in MongoDB from Node.js services so support and compliance could reconstruct account history.",
+        "responsibilities": "Defined TypeScript event schemas, write-once MongoDB collections, and query APIs keyed by wallet id and timestamp.",
+        "outcomes": "Kept 18-month audit retention in MongoDB with indexed lookups for support investigations."
+      }
+    }
+  ]
+}

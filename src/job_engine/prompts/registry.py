@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from job_engine.prompts.application_generation import application_generation_v1
 from job_engine.prompts.job_extraction import job_extraction_v1, job_extraction_v2
 from job_engine.prompts.models import PromptVersion
 
@@ -43,5 +44,5 @@ class PromptRegistry:
 
 
 def default_prompt_registry() -> PromptRegistry:
-    """Registry shipped with Module 2, including v1 and v2 extraction prompts."""
-    return PromptRegistry([job_extraction_v1(), job_extraction_v2()])
+    """Registry shipped with extraction prompts and grounded application generation."""
+    return PromptRegistry([job_extraction_v1(), job_extraction_v2(), application_generation_v1()])

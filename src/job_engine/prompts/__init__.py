@@ -1,4 +1,4 @@
-"""Versioned prompt registry for structured extraction and later evals."""
+"""Versioned prompt registry for structured extraction, evals, and applications."""
 
 from job_engine.prompts.models import FewShotExample, PromptVersion
 from job_engine.prompts.registry import (

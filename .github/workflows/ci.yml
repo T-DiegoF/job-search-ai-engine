@@ -40,3 +40,6 @@ jobs:
 
       - name: Retrieval eval gate
         run: python -m job_engine eval-retrieval --format markdown
+
+      - name: Faithfulness eval gate
+        run: python -m job_engine eval-faithfulness --format markdown
