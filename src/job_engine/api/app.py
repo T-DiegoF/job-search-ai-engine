@@ -54,6 +54,7 @@ from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
 from job_engine.domain.job_card import JobCard
 from job_engine.domain.models import IngestReport, JobPosting
 from job_engine.evals.models import EvalRunResult
+from job_engine.evals.redteam import run_redteam_eval
 from job_engine.evals.runner import DEFAULT_EVAL_PROMPT_ID, run_evals
 from job_engine.extract.pipeline import JobCardExtractor
 from job_engine.extract.service import ExtractionService, ExtractRunReport
@@ -92,6 +93,10 @@ from job_engine.search.models import (
     RetrievalMode,
 )
 from job_engine.search.service import SearchService
+from job_engine.security.audit import SecurityAuditRepository
+from job_engine.security.factory import build_audit_repository
+from job_engine.security.models import RedTeamReport, SecurityAuditEvent
+from job_engine.security.policy import SecurityPolicyEngine, set_default_policy_engine
 from job_engine.ui import UI_DIR
 from job_engine.voice.errors import InterviewConflictError, InterviewNotFoundError, VoiceError
 from job_engine.voice.factory import (
@@ -248,6 +253,7 @@ def create_app(
             app.state.checkpointer = checkpointer or InMemoryCheckpointer()
             app.state.task_queue = task_queue or InMemoryTaskQueue()
             app.state.interviews = interview_repository or InMemoryInterviewRepository()
+            app.state.security_audit = build_audit_repository()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
@@ -261,6 +267,7 @@ def create_app(
             app.state.checkpointer = checkpointer or PostgresCheckpointer(pool)
             app.state.task_queue = task_queue or PostgresTaskQueue(pool)
             app.state.interviews = interview_repository or PostgresInterviewRepository(pool)
+            app.state.security_audit = build_audit_repository(pool)
         else:
             app.state.repository = InMemoryJobRepository()
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
@@ -271,7 +278,12 @@ def create_app(
             app.state.checkpointer = checkpointer or InMemoryCheckpointer()
             app.state.task_queue = task_queue or InMemoryTaskQueue()
             app.state.interviews = interview_repository or InMemoryInterviewRepository()
+            app.state.security_audit = build_audit_repository()
         app.state.latest_eval = None
+        app.state.latest_redteam = None
+        app.state.security_policy = set_default_policy_engine(
+            SecurityPolicyEngine(app.state.security_audit)
+        )
         app.state.embedder = build_embedding_provider(settings)
         pool_for_search = pool if settings.database_url and repository is None else None
         app.state.search = search_service or SearchService(
@@ -364,14 +376,15 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.10.0",
+        version="0.11.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
             "Module 4 hybrid search, Module 5 grounded applications, "
             "Module 6 company research, Module 7 stateless MCP, "
-            "Module 8 durable daily orchestration, and "
-            "Module 9 multimodal ingest plus voice interviews."
+            "Module 8 durable daily orchestration, "
+            "Module 9 multimodal ingest plus voice interviews, and "
+            "Module 10 OWASP LLM security guards plus red-team evaluation."
         ),
         lifespan=lifespan,
     )
@@ -750,6 +763,21 @@ def create_app(
             raise HTTPException(status_code=404, detail="Interview session not found") from exc
         except VoiceError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/security/redteam/run")
+    async def security_redteam_run() -> RedTeamReport:
+        result = await run_redteam_eval(settings=settings)
+        app.state.latest_redteam = result
+        return result
+
+    @app.get("/security/audit")
+    async def security_audit(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, object]:
+        audit: SecurityAuditRepository = app.state.security_audit
+        events: list[SecurityAuditEvent] = await audit.list_recent(limit=limit)
+        return {
+            "total_returned": len(events),
+            "events": [event.model_dump(mode="json") for event in events],
+        }
 
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:

@@ -15,6 +15,7 @@ from job_engine.domain.job_card import make_job_posting_id
 from job_engine.mcp.protocol import INVALID_PARAMS
 from job_engine.mcp.runtime import MCPRuntime
 from job_engine.search.models import RetrievalMode
+from job_engine.security.policy import EGRESS_TOOLS, default_policy_engine
 
 POSTINGS_URI = "job://postings"
 APPLICATIONS_URI = "job://applications"
@@ -180,6 +181,9 @@ def text_content(payload: Any) -> list[dict[str, str]]:
 
 async def execute_tool(runtime: MCPRuntime, name: str, arguments: dict[str, Any] | None) -> Any:
     """Dispatch one validated tool call to the matching application service."""
+    if name in EGRESS_TOOLS:
+        decision = await default_policy_engine().authorize_tool(name, read_only=False)
+        raise ToolCallError(decision.reason)
     parsed = parse_tool_arguments(name, arguments)
     handlers = {
         "search_jobs": _search_jobs,

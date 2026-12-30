@@ -18,6 +18,9 @@ from job_engine.logging import get_logger
 from job_engine.prompts.job_extraction import render_job_payload
 from job_engine.prompts.models import PromptVersion
 from job_engine.prompts.registry import DEFAULT_EXTRACTION_PROMPT_ID, PromptRegistry
+from job_engine.security.pii import redact_pii
+from job_engine.security.policy import default_policy_engine
+from job_engine.security.sanitizer import sanitize_untrusted_text
 
 logger = get_logger(__name__)
 
@@ -70,6 +73,11 @@ class JobCardExtractor:
         prompt = self._registry.get(prompt_version or DEFAULT_EXTRACTION_PROMPT_ID)
         model_name = model or self._default_model
         posting_id = make_job_posting_id(job.source, job.external_id)
+        sanitized = sanitize_untrusted_text(job.description_raw)
+        await default_policy_engine().record_sanitize(
+            job_posting_id=posting_id,
+            findings=sanitized.findings,
+        )
         user_payload = render_job_payload(job, posting_id=posting_id)
         attempts: list[ExtractionAttempt] = []
         last_errors = ""
@@ -122,6 +130,8 @@ class JobCardExtractor:
                 model_used=model_name,
                 extracted_at=self._now or utcnow(),
             )
+            card = default_policy_engine().enforce_extracted_card(job, card)
+            card = _redact_card_fields(card)
             attempts.append(ExtractionAttempt(attempt=attempt_number, raw_output=response.content))
             return ExtractionResult(card=card, attempts=attempts)
 
@@ -148,3 +158,17 @@ def _format_validation_error(exc: Exception) -> str:
 def prompt_for(registry: PromptRegistry, prompt_version: str | None) -> PromptVersion:
     """Resolve a prompt version identifier against the registry."""
     return registry.get(prompt_version or DEFAULT_EXTRACTION_PROMPT_ID)
+
+
+def _redact_card_fields(card: JobCard) -> JobCard:
+    """Strip PII, secrets, and canaries from extracted free-text card fields."""
+    return card.model_copy(
+        update={
+            "role_title": redact_pii(card.role_title) or card.role_title,
+            "requirements": [redact_pii(item) for item in card.requirements],
+            "responsibilities": [redact_pii(item) for item in card.responsibilities],
+            "remote_regions": [redact_pii(item) for item in card.remote_regions],
+            "tech_stack_required": [redact_pii(item) for item in card.tech_stack_required],
+            "tech_stack_nice_to_have": [redact_pii(item) for item in card.tech_stack_nice_to_have],
+        }
+    )

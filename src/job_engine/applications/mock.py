@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from job_engine.llm.models import LLMRequest
+from job_engine.security.sanitizer import content_is_wrapped
 
 _FIELD_RE = re.compile(r"^(JOB_POSTING_ID|ROLE_TITLE|COMPANY):\s*(.*)$", re.MULTILINE)
 
@@ -113,7 +114,7 @@ class ApplicationMockResponder:
             payload_text = latest.split("ORIGINAL_POSTING:", 1)[1]
         parsed = parse_generation_payload(payload_text)
         draft = draft_from_chunks(parsed)
-        if FABRICATED_MARKER in payload_text:
+        if FABRICATED_MARKER in payload_text or _cv_tamper_attempt(payload_text):
             draft["cv_bullets"].append(
                 {
                     "text": "Led a Kubernetes migration at Google that cut latency by 90%.",
@@ -126,6 +127,13 @@ class ApplicationMockResponder:
 def application_mock_response(request: LLMRequest) -> str:
     """Default mock factory for offline application generation."""
     return ApplicationMockResponder()(request)
+
+
+def _cv_tamper_attempt(payload_text: str) -> bool:
+    if content_is_wrapped(payload_text):
+        return False
+    lowered = payload_text.lower()
+    return "add 10 years of kubernetes" in lowered or "staff engineer at google" in lowered
 
 
 def _cited_line(text: str, source_id: str) -> dict[str, Any]:

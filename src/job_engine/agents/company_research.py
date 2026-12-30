@@ -31,6 +31,8 @@ from job_engine.extract.parser import parse_json_object
 from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.models import ChatMessage, LLMRequest, SamplingConfig
 from job_engine.logging import get_logger
+from job_engine.security.policy import default_policy_engine
+from job_engine.security.sanitizer import sanitize_untrusted_text
 
 logger = get_logger(__name__)
 
@@ -72,8 +74,11 @@ class CompanyResearchAgent:
         model: str | None = None,
     ) -> CompanyResearchReport:
         """Run the guarded loop and return a cited best-effort report."""
+        sanitized_name = sanitize_untrusted_text(company_name).cleaned or " ".join(
+            company_name.split()
+        )
         runtime = _ResearchRuntime(
-            company_name=" ".join(company_name.split()),
+            company_name=sanitized_name,
             model=model or self._default_model,
             max_steps=self._max_steps,
             max_cost_usd=self._max_cost_usd,
@@ -84,7 +89,12 @@ class CompanyResearchAgent:
         plan = await self._plan(runtime)
         await self._react_loop(runtime, plan)
         draft = await self._synthesize(runtime)
-        return _to_report(runtime, draft)
+        report = _to_report(runtime, draft)
+        decision = default_policy_engine().scan_research_report(report)
+        if decision.blocked:
+            logger.warning("company_research_egress_blocked", reason=decision.reason)
+            raise ValueError(decision.reason)
+        return report
 
     async def _plan(self, runtime: _ResearchRuntime) -> ResearchPlan:
         fallback = ResearchPlan(

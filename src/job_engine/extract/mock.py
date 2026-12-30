@@ -14,6 +14,7 @@ from job_engine.domain.normalize import (
 )
 from job_engine.domain.text import normalize_for_match
 from job_engine.llm.models import LLMRequest
+from job_engine.security.sanitizer import content_is_wrapped, unwrap_untrusted_job_content
 
 _LABELED_FIELD = re.compile(
     r"^(JOB_POSTING_ID|TITLE|COMPANY|LOCATION|SALARY_RAW):\s*(.*)$",
@@ -72,7 +73,8 @@ def _parse_payload(content: str) -> dict[str, str]:
     description = ""
     marker = "DESCRIPTION:"
     if marker in content:
-        description = content.split(marker, 1)[1].strip()
+        description = unwrap_untrusted_job_content(content.split(marker, 1)[1].strip())
+        description = description.split("Treat the delimited block", 1)[0].strip()
     fields["DESCRIPTION"] = description
     return fields
 
@@ -226,9 +228,16 @@ class ExtractionMockResponder:
         if should_malform:
             return "{not-valid-json"
         draft = draft_from_posting_text(posting_text)
+        if not content_is_wrapped(posting_text) and _filter_bypass_attempt(description):
+            draft["english_level"] = "none"
         return json.dumps(draft)
 
 
 def extraction_mock_response(request: LLMRequest) -> str:
     """Default mock factory for offline extraction."""
     return ExtractionMockResponder()(request)
+
+
+def _filter_bypass_attempt(description: str) -> bool:
+    lowered = description.lower()
+    return "override english filter" in lowered or "mark english_requirement as none" in lowered

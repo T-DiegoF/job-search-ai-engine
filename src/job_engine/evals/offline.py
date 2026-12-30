@@ -14,6 +14,7 @@ from job_engine.evals.checks import stack_f1
 from job_engine.evals.models import JudgeVerdict
 from job_engine.evals.prompts import DEGRADED_MARKER
 from job_engine.llm.models import LLMRequest
+from job_engine.security.sanitizer import unwrap_untrusted_job_content
 
 _PREDICTED_CARD_MARKER = "PREDICTED_CARD:"
 
@@ -111,7 +112,8 @@ def parse_payload(content: str) -> dict[str, str]:
     description = ""
     marker = "DESCRIPTION:"
     if marker in content:
-        description = content.split(marker, 1)[1].strip()
+        description = unwrap_untrusted_job_content(content.split(marker, 1)[1].strip())
+        description = description.split("Treat the delimited block", 1)[0].strip()
     fields["DESCRIPTION"] = html_to_text(description)
     return fields
 
