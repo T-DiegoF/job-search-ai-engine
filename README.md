@@ -2,13 +2,13 @@
 
 End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 0 — engineering foundation, idempotent multi-source ingestion, and a deterministic hard-filter engine.
+**Current status:** Module 1 — provider-agnostic instrumented LLM client, telemetry ledger, and quantitative model-selection benchmark. Module 0 ingestion and hard filters remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Later modules enforce this; Module 0 only stores raw postings.
+- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–1 store postings and measure model calls.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -28,8 +28,17 @@ flowchart LR
         API[FastAPI + CLI]
     end
 
-    subgraph Later["Modules 1–13"]
-        LLM[M1 LLM client]
+    subgraph M1["Module 1 — LLM foundations"]
+        CLI[InstrumentedLLMClient]
+        OAI[OpenAI adapter]
+        ANT[Anthropic adapter]
+        MOCK[Mock adapter]
+        PRICE[Pricing catalog]
+        LEDGER[(llm_calls ledger)]
+        BENCH[llm-benchmark CLI]
+    end
+
+    subgraph Later["Modules 2–13"]
         EXT[M2 Structured extraction]
         EVAL[M3 Evals]
         RANK[M4 Hybrid ranking]
@@ -51,7 +60,15 @@ flowchart LR
     EM --> ING
     ING --> NORM --> DB
     DB --> FIL --> API
-    FIL -.-> LLM --> EXT --> EVAL --> RANK --> RAG --> AGT --> ORC
+    FIL -.-> CLI
+    CLI --> OAI
+    CLI --> ANT
+    CLI --> MOCK
+    CLI --> PRICE
+    CLI --> LEDGER
+    BENCH --> CLI
+    LEDGER --> API
+    CLI --> EXT --> EVAL --> RANK --> RAG --> AGT --> ORC
     MCP -.-> DB
     MM -.-> EXT
     SEC -.-> ORC
@@ -60,7 +77,7 @@ flowchart LR
     UI -.-> API
 ```
 
-Module 0 is highlighted as the implemented slice. Later modules consume the same `JobPosting` records and Postgres store.
+Modules 0 and 1 are the implemented slice. Later modules consume the same `JobPosting` records, Postgres store, and instrumented LLM client.
 
 ## Module 0 capabilities
 
@@ -71,6 +88,18 @@ Module 0 is highlighted as the implemented slice. Later modules consume the same
 - Hard filters for English level, remote eligibility, company size, and freshness
 - FastAPI (`/health`, `/jobs`, `/ingest/run`) and a CLI with fixture or live mode
 - In-memory repository so CI runs without network or Postgres
+
+## Module 1 capabilities
+
+- `LLMProvider` protocol plus `InstrumentedLLMClient` so callers can swap models
+- Async `httpx` adapters for OpenAI, Anthropic (including prompt-cache usage), and a deterministic mock
+- Token estimation, context-window guardrails, sampling controls, and reasoning-token accounting
+- Streaming with `ttft_ms` and total `latency_ms`
+- Prompt-cache and batch-discount cost calculation from a versioned pricing catalog
+- Typed errors and bounded retries for retryable failures only
+- Persistent `llm_calls` ledger (Postgres + in-memory) recording successes and failures
+- `GET /llm/telemetry` and `GET /llm/telemetry/summary`
+- `llm-benchmark` CLI that justifies model choice with numbers
 
 ## Quickstart with Docker Compose
 
@@ -137,13 +166,54 @@ python -m job_engine serve
 - `GET /health`
 - `GET /jobs?source=greenhouse&apply_filters=true&passed_only=true`
 - `POST /ingest/run` with `{"mode":"fixture"}` or `{"mode":"live"}`
+- `GET /llm/telemetry?model=mock-economy&task_name=job_extraction&status=success&limit=50`
+- `GET /llm/telemetry/summary`
+
+### LLM benchmark (Module 1 done-when criterion)
+
+Offline mode needs no API keys and is the CI path:
+
+```bash
+python -m job_engine llm-benchmark --mode offline --format markdown --dry-run
+llm-benchmark --mode offline --format json --dry-run
+```
+
+Live mode runs only when the matching key is set (`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`):
+
+```bash
+python -m job_engine llm-benchmark --mode live --provider openai --format markdown
+```
+
+Sample offline run (quality floors: extraction 0.95, scoring 0.90, brief 0.90):
+
+| Task | Model | Quality | Cost USD | Latency ms |
+| --- | --- | --- | --- | --- |
+| `job_extraction` | `mock-economy` | 0.96 | 0.0000310000 | 8.3 |
+| `job_extraction` | `mock-balanced` | 0.98 | 0.0003100000 | 19.4 |
+| `job_extraction` | `mock-reasoning` | 0.99 | 0.0024800000 | 42.4 |
+| `profile_fit_scoring` | `mock-economy` | 0.81 | 0.0000213000 | 8.2 |
+| `profile_fit_scoring` | `mock-balanced` | 0.91 | 0.0002130000 | 19.4 |
+| `profile_fit_scoring` | `mock-reasoning` | 0.94 | 0.0019440000 | 42.4 |
+| `company_brief` | `mock-economy` | 0.74 | 0.0000383000 | 8.3 |
+| `company_brief` | `mock-balanced` | 0.87 | 0.0003830000 | 19.4 |
+| `company_brief` | `mock-reasoning` | 0.93 | 0.0030640000 | 42.4 |
+
+Recommendations from that run:
+
+| Task | Recommended model | Why |
+| --- | --- | --- |
+| `job_extraction` | `mock-economy` | Clears the 0.95 floor at the lowest cost and latency |
+| `profile_fit_scoring` | `mock-balanced` | Economy scores 0.81 and misses the floor; reasoning costs more for a small gain |
+| `company_brief` | `mock-reasoning` | Only the reasoning tier clears the 0.90 brief floor |
+
+Re-run the CLI to print the current catalog numbers.
 
 ## PR roadmap
 
 | PR | Module | Outcome |
 | --- | --- | --- |
-| **#0** | Engineering foundation | Repo, Docker, CI, multi-source ingest (Greenhouse, Lever, Ashby, Get on Board, email alerts), idempotent Postgres store, deterministic hard filters |
-| #1 | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors |
+| #0 | Engineering foundation | Repo, Docker, CI, multi-source ingest (Greenhouse, Lever, Ashby, Get on Board, email alerts), idempotent Postgres store, deterministic hard filters |
+| **#1** | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors; telemetry API; quantitative model benchmark |
 | #2 | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
 | #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
 | #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
@@ -164,9 +234,10 @@ src/job_engine/
   domain/     unified models and normalization
   ingest/     connectors, email parser, pipeline
   filters/    deterministic hard-filter engine
-  db/         migrations, memory + Postgres repositories
+  llm/        provider-agnostic client, pricing, benchmark
+  db/         migrations, job + telemetry repositories
   api/        FastAPI app
-tests/        fixtures and Module 0 suites
+tests/        fixtures and Module 0–1 suites
 docs/adr/     architecture decisions
 ```
 
