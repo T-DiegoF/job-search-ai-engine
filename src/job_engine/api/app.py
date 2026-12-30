@@ -1,4 +1,4 @@
-"""FastAPI service for health, jobs, ingestion, LLM telemetry, extraction, and evals."""
+"""FastAPI service for health, jobs, ingestion, LLM telemetry, extraction, evals, and search."""
 
 from __future__ import annotations
 
@@ -35,6 +35,13 @@ from job_engine.llm.models import LLMCallRecord, TelemetryListFilters, Telemetry
 from job_engine.llm.telemetry import summarize_calls
 from job_engine.logging import configure_logging, get_logger
 from job_engine.prompts.registry import default_prompt_registry
+from job_engine.search.factory import build_embedding_provider, build_search_index
+from job_engine.search.models import (
+    DuplicateSearchResponse,
+    RankedSearchResponse,
+    RetrievalMode,
+)
+from job_engine.search.service import SearchService
 
 logger = get_logger(__name__)
 
@@ -115,6 +122,7 @@ def create_app(
     telemetry_repository: TelemetryRepository | None = None,
     card_repository: JobCardRepository | None = None,
     llm_client: InstrumentedLLMClient | None = None,
+    search_service: SearchService | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn and tests."""
     settings = settings or get_settings()
@@ -140,6 +148,14 @@ def create_app(
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
             app.state.cards = card_repository or InMemoryJobCardRepository()
         app.state.latest_eval = None
+        app.state.embedder = build_embedding_provider(settings)
+        pool_for_search = pool if settings.database_url and repository is None else None
+        app.state.search = search_service or SearchService(
+            app.state.repository,
+            app.state.embedder,
+            build_search_index(settings, app.state.embedder, pool=pool_for_search),
+            filter_engine=HardFilterEngine(default_profile(settings)),
+        )
         if llm_client is not None:
             app.state.llm_client = llm_client
         else:
@@ -159,15 +175,17 @@ def create_app(
         finally:
             if owned_client:
                 await app.state.llm_client.aclose()
+            await app.state.embedder.aclose()
             if pool is not None:
                 await pool.close()
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.4.0",
+        version="0.5.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
-            "Module 2 structured job-card extraction, and Module 3 evaluations."
+            "Module 2 structured job-card extraction, Module 3 evaluations, "
+            "and Module 4 hybrid search."
         ),
         lifespan=lifespan,
     )
@@ -336,6 +354,39 @@ def create_app(
         if not isinstance(latest, EvalRunResult):
             raise HTTPException(status_code=404, detail="No eval run has been recorded yet")
         return latest
+
+    @app.get("/search/ranked", response_model=RankedSearchResponse)
+    async def search_ranked(
+        mode: RetrievalMode = Query(default="hybrid"),
+        top_k: int = Query(default=10, ge=1, le=100),
+        apply_hard_filters: bool = Query(default=True),
+        rerank: bool = Query(default=True),
+        q: str | None = None,
+    ) -> RankedSearchResponse:
+        service: SearchService = app.state.search
+        results = await service.ranked_search(
+            mode=mode,
+            top_k=top_k,
+            apply_hard_filters=apply_hard_filters,
+            rerank=rerank,
+            query=q,
+        )
+        query_text = q or "candidate profile"
+        return RankedSearchResponse(
+            mode=mode,
+            query=query_text,
+            top_k=top_k,
+            apply_hard_filters=apply_hard_filters,
+            rerank=rerank,
+            total_returned=len(results),
+            results=results,
+        )
+
+    @app.get("/jobs/duplicates", response_model=DuplicateSearchResponse)
+    async def job_duplicates() -> DuplicateSearchResponse:
+        service: SearchService = app.state.search
+        groups = await service.duplicate_groups()
+        return DuplicateSearchResponse(total_groups=len(groups), groups=groups)
 
     return app
 
