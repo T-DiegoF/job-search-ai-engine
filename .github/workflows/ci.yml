@@ -43,3 +43,6 @@ jobs:
 
       - name: Faithfulness eval gate
         run: python -m job_engine eval-faithfulness --format markdown
+
+      - name: Trajectory eval gate
+        run: python -m job_engine eval-trajectories --format markdown
