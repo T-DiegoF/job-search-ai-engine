@@ -1,0 +1,184 @@
+"""FastAPI service for health, job listing, and ingestion runs."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import FastAPI, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from job_engine.config import Settings, get_settings
+from job_engine.db.memory import InMemoryJobRepository
+from job_engine.db.migrate import apply_migrations
+from job_engine.db.postgres import PostgresJobRepository, create_pool
+from job_engine.db.repository import JobListFilters, JobRepository
+from job_engine.domain.models import IngestReport, JobPosting
+from job_engine.filters.engine import HardFilterEngine, default_profile
+from job_engine.ingest.factory import build_connectors
+from job_engine.ingest.pipeline import IngestPipeline
+from job_engine.logging import configure_logging, get_logger
+
+logger = get_logger(__name__)
+
+
+class HealthResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+    stored_jobs: int
+
+
+class JobOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job: JobPosting
+    passed_filters: bool | None = None
+    rejection_reasons: list[str] = Field(default_factory=list)
+
+
+class JobListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_returned: int
+    jobs: list[JobOut]
+
+
+class IngestRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["fixture", "live"] = "fixture"
+    apply_filters: bool = False
+
+
+class IngestRunResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    report: IngestReport
+    passed_filters: int | None = None
+    rejected_filters: int | None = None
+
+
+def create_app(
+    *,
+    settings: Settings | None = None,
+    repository: JobRepository | None = None,
+) -> FastAPI:
+    """Application factory used by uvicorn and tests."""
+    settings = settings or get_settings()
+    configure_logging(settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        pool = None
+        if repository is not None:
+            app.state.repository = repository
+        elif settings.database_url:
+            pool = await create_pool(settings.database_url)
+            await apply_migrations(pool)
+            app.state.repository = PostgresJobRepository(pool)
+            app.state.pool = pool
+        else:
+            app.state.repository = InMemoryJobRepository()
+        app.state.settings = settings
+        logger.info("api_started", storage="postgres" if settings.database_url else "memory")
+        try:
+            yield
+        finally:
+            if pool is not None:
+                await pool.close()
+
+    app = FastAPI(
+        title="Job Search AI Engine",
+        version="0.1.0",
+        description="Module 0: idempotent multi-source ingestion and deterministic hard filters.",
+        lifespan=lifespan,
+    )
+
+    @app.get("/health", response_model=HealthResponse)
+    async def health() -> HealthResponse:
+        repo: JobRepository = app.state.repository
+        return HealthResponse(status="ok", stored_jobs=await repo.count())
+
+    @app.get("/jobs", response_model=JobListResponse)
+    async def list_jobs(
+        source: str | None = None,
+        remote_policy: str | None = None,
+        company_name: str | None = None,
+        q: str | None = None,
+        apply_filters: bool = Query(default=False),
+        passed_only: bool = Query(default=False),
+        limit: int = Query(default=50, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> JobListResponse:
+        repo: JobRepository = app.state.repository
+        stored = await repo.list_jobs(
+            JobListFilters(
+                source=source,
+                remote_policy=remote_policy,
+                company_name=company_name,
+                query=q,
+                limit=limit,
+                offset=offset,
+            )
+        )
+        engine = HardFilterEngine(default_profile(settings))
+        output: list[JobOut] = []
+        for job in stored:
+            if apply_filters or passed_only:
+                result = engine.evaluate(job)
+                if passed_only and not result.passed:
+                    continue
+                output.append(
+                    JobOut(
+                        job=job,
+                        passed_filters=result.passed,
+                        rejection_reasons=result.rejection_reasons,
+                    )
+                )
+            else:
+                output.append(JobOut(job=job))
+        return JobListResponse(total_returned=len(output), jobs=output)
+
+    @app.post("/ingest/run", response_model=IngestRunResponse)
+    async def ingest_run(payload: IngestRunRequest | None = None) -> IngestRunResponse:
+        request = payload or IngestRunRequest()
+        repo: JobRepository = app.state.repository
+        connectors, client = build_connectors(settings, mode=request.mode)
+        try:
+            pipeline = IngestPipeline(connectors, repo)
+            report = await pipeline.run()
+        finally:
+            if client is not None:
+                await client.aclose()
+
+        passed_count: int | None = None
+        rejected_count: int | None = None
+        if request.apply_filters:
+            engine = HardFilterEngine(default_profile(settings))
+            jobs = await repo.list_jobs(JobListFilters(limit=500, offset=0))
+            results = [engine.evaluate(job) for job in jobs]
+            passed_count = sum(1 for result in results if result.passed)
+            rejected_count = sum(1 for result in results if not result.passed)
+
+        return IngestRunResponse(
+            report=report,
+            passed_filters=passed_count,
+            rejected_filters=rejected_count,
+        )
+
+    return app
+
+
+app = create_app()
+
+
+def run() -> None:
+    """Uvicorn entrypoint. Binds to localhost unless API_HOST is set."""
+    import os
+
+    import uvicorn
+
+    host = os.environ.get("API_HOST", "127.0.0.1")
+    uvicorn.run("job_engine.api.app:app", host=host, port=8000, reload=False)

@@ -1,0 +1,42 @@
+[
+  {
+    "id": "lever-remote-ar-1",
+    "text": "Python Developer",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "location": "Remote - Argentina",
+      "team": "Platform",
+      "allLocations": ["Remote - Argentina"]
+    },
+    "createdAt": 1797552000000,
+    "descriptionPlain": "Trabajo 100% remoto desde Argentina. Inglés técnico / lectura. Equipo de 40 empleados. FastAPI y Postgres.",
+    "hostedUrl": "https://jobs.lever.co/pampas/lever-remote-ar-1",
+    "applyUrl": "https://jobs.lever.co/pampas/lever-remote-ar-1/apply",
+    "workplaceType": "remote",
+    "country": "AR",
+    "salaryRange": {
+      "min": 2500,
+      "max": 4000,
+      "currency": "USD",
+      "interval": "per-month-salary"
+    }
+  },
+  {
+    "id": "lever-hybrid-us-2",
+    "text": "Customer Success Manager",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Customer Success",
+      "location": "Atlanta, Georgia",
+      "team": "Customer Success Team",
+      "allLocations": ["Atlanta, Georgia"]
+    },
+    "createdAt": 1797552000000,
+    "descriptionPlain": "Hybrid role in Atlanta. Advanced English and excellent communication required.",
+    "hostedUrl": "https://jobs.lever.co/pampas/lever-hybrid-us-2",
+    "applyUrl": "https://jobs.lever.co/pampas/lever-hybrid-us-2/apply",
+    "workplaceType": "hybrid",
+    "country": "US"
+  }
+]

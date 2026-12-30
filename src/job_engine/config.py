@@ -1,0 +1,80 @@
+"""Application settings loaded from environment variables."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _split_csv(value: str | list[str]) -> list[str]:
+    if isinstance(value, list):
+        return [item.strip() for item in value if item.strip()]
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+class Settings(BaseSettings):
+    """Runtime configuration for ingestion, filters, API, and storage."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    database_url: str | None = Field(default=None, alias="DATABASE_URL")
+    http_timeout_seconds: float = Field(default=20.0, alias="HTTP_TIMEOUT_SECONDS")
+    http_user_agent: str = Field(
+        default=("job-search-ai-engine/0.1 (+https://github.com/T-DiegoF/job-search-ai-engine)"),
+        alias="HTTP_USER_AGENT",
+    )
+    greenhouse_board_tokens: list[str] = Field(
+        default_factory=lambda: ["gitlab"],
+        alias="GREENHOUSE_BOARD_TOKENS",
+    )
+    lever_companies: list[str] = Field(
+        default_factory=lambda: ["leverdemo"],
+        alias="LEVER_COMPANIES",
+    )
+    ashby_boards: list[str] = Field(
+        default_factory=lambda: ["linear"],
+        alias="ASHBY_BOARDS",
+    )
+    getonbrd_query: str = Field(default="python", alias="GETONBRD_QUERY")
+    getonbrd_remote: bool = Field(default=True, alias="GETONBRD_REMOTE")
+    getonbrd_max_pages: int = Field(default=2, alias="GETONBRD_MAX_PAGES")
+    email_alerts_dir: Path = Field(
+        default=Path("./tests/fixtures/emails"),
+        alias="EMAIL_ALERTS_DIR",
+    )
+    fixtures_dir: Path = Field(default=Path("./tests/fixtures"), alias="FIXTURES_DIR")
+    max_company_size: int | None = Field(default=200, alias="MAX_COMPANY_SIZE")
+    max_posting_age_days: int | None = Field(default=45, alias="MAX_POSTING_AGE_DAYS")
+    require_remote: bool = Field(default=True, alias="REQUIRE_REMOTE")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+
+    @field_validator(
+        "greenhouse_board_tokens",
+        "lever_companies",
+        "ashby_boards",
+        mode="before",
+    )
+    @classmethod
+    def parse_csv_lists(cls, value: str | list[str]) -> list[str]:
+        return _split_csv(value)
+
+    @field_validator("max_company_size", "max_posting_age_days", mode="before")
+    @classmethod
+    def empty_optional_int(cls, value: object) -> object:
+        if value == "" or value is None:
+            return None
+        return value
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached process settings."""
+    return Settings()

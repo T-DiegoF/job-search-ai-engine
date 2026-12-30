@@ -1,0 +1,72 @@
+{
+  "data": [
+    {
+      "id": "desarrollador-python-remoto-pampas-soft-abc1",
+      "type": "job",
+      "attributes": {
+        "title": "Desarrollador Python Semi Senior",
+        "description_headline": "Requerimientos",
+        "description": "Python, FastAPI y SQL. Inglés intermedio. Trabajo 100% remoto desde Sudamérica.",
+        "projects": "Producto SaaS para pymes de LATAM.",
+        "functions_headline": "Funciones",
+        "functions": "Desarrollar APIs y mantener integraciones.",
+        "benefits_headline": "Condiciones",
+        "benefits": "Contrato remoto. Empresa de 35 empleados.",
+        "desirable_headline": "Deseable",
+        "desirable": "Experiencia con Docker.",
+        "remote": true,
+        "remote_modality": "fully_remote",
+        "remote_zone": "south_america",
+        "countries": ["Remote"],
+        "lang": "es",
+        "category_name": "Programming",
+        "min_salary": 1800,
+        "max_salary": 2800,
+        "published_at": 1797465600,
+        "company": {
+          "data": {
+            "id": "pampas-soft",
+            "type": "company",
+            "attributes": { "name": "Pampas Soft", "country": "AR" }
+          }
+        }
+      },
+      "links": {
+        "public_url": "https://www.getonbrd.com/jobs/desarrollador-python-remoto-pampas-soft-abc1"
+      }
+    },
+    {
+      "id": "engineering-manager-ingles-avanzado-xyz2",
+      "type": "job",
+      "attributes": {
+        "title": "Engineering Manager",
+        "description_headline": "Requisitos",
+        "description": "Inglés avanzado excluyente. Modalidad híbrida en Santiago. Empresa de 1200 empleados.",
+        "projects": "Liderar un squad de plataforma.",
+        "functions": "Gestión de personas y roadmap.",
+        "benefits": "Oficina en Santiago.",
+        "desirable": "",
+        "remote": false,
+        "remote_modality": "no_remote",
+        "remote_zone": null,
+        "countries": ["Chile"],
+        "lang": "es",
+        "category_name": "Programming",
+        "min_salary": null,
+        "max_salary": null,
+        "published_at": 1796000000,
+        "company": {
+          "data": {
+            "id": "andes-corp",
+            "type": "company",
+            "attributes": { "name": "Andes Corp", "country": "CL" }
+          }
+        }
+      },
+      "links": {
+        "public_url": "https://www.getonbrd.com/jobs/engineering-manager-ingles-avanzado-xyz2"
+      }
+    }
+  ],
+  "meta": { "page": 1, "per_page": 2, "total_pages": 1 }
+}
