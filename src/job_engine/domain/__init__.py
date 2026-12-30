@@ -1,5 +1,6 @@
 """Domain models and normalization helpers."""
 
+from job_engine.domain.job_card import JobCard, JobCardDraft
 from job_engine.domain.models import (
     CandidateFilterProfile,
     EnglishRequirement,
@@ -16,6 +17,8 @@ __all__ = [
     "EnglishRequirement",
     "FilterResult",
     "IngestReport",
+    "JobCard",
+    "JobCardDraft",
     "JobPosting",
     "JobSource",
     "RemotePolicy",
