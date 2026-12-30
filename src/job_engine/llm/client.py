@@ -23,6 +23,7 @@ from job_engine.llm.protocol import LLMProvider
 from job_engine.llm.retry import Sleeper, retry_async
 from job_engine.llm.tokens import validate_context_window
 from job_engine.logging import get_logger
+from job_engine.security.pii import redact_pii
 
 logger = get_logger(__name__)
 
@@ -211,7 +212,7 @@ class InstrumentedLLMClient:
             is_batch=request.is_batch,
             status="error",
             error_type=error.error_type,
-            error_message=error.message,
+            error_message=redact_pii(error.message),
         )
         await self._telemetry.record(record)
         logger.warning(

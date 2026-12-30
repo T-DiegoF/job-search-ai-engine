@@ -1,14 +1,14 @@
 # Job Search AI Engine
 
-End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, and voice interview practice. The repository is built module by module so each pull request adds one production-quality capability.
+End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, voice interview practice, and OWASP LLM security guards. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 9 — PDF/image job-posting reader and a voice interview simulator with structured rubric feedback. Modules 0–8 remain unchanged.
+**Current status:** Module 10 — OWASP Top 10 for LLM 2026 guardrails, PII protection, and a prompt-injection red-team battery. Modules 0–9 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–9 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, and run a grounded voice interview with rubric feedback.
+- Generated CV lines must cite a real experience. Modules 0–10 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, run a grounded voice interview with rubric feedback, and block prompt-injection, data-leak, unauthorized-send, and CV-tampering attacks.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -98,8 +98,15 @@ flowchart LR
         RUBRIC[InterviewFeedbackReport]
     end
 
-    subgraph Later["Modules 10–13"]
-        SEC[M10 Security]
+    subgraph M10["Module 10 — Security and privacy"]
+        SAN[Untrusted-content sanitizer]
+        PII[PII and secret redactor]
+        POL[SecurityPolicyEngine]
+        RT[Red-team battery]
+        AUD[(security_audit_events)]
+    end
+
+    subgraph Later["Modules 11–13"]
         PROD[M11 Production]
         FT[M12 Fine-tuning]
         PORT[M13 Product UI]
@@ -145,13 +152,19 @@ flowchart LR
     VISION --> EXT
     VOICE --> RUBRIC
     RUBRIC --> UI
-    SEC -.-> DAILY
+    SAN --> EXT
+    SAN --> GEN
+    PII --> POL
+    POL --> DAILY
+    POL --> MCP
+    RT --> POL
+    POL --> AUD
     PROD -.-> API
     FT -.-> RERANK
     PORT -.-> API
 ```
 
-Modules 0–9 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, and interview feedback reports.
+Modules 0–10 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, interview feedback reports, and security audit events.
 
 ## Module 0 capabilities
 
@@ -259,6 +272,29 @@ Modules 0–9 are the implemented slice. Later modules consume the same `JobPost
 - Structured `InterviewFeedbackReport` with scores, critiques, KB-grounded suggestions, and `hiring_signal`
 - `interview_sessions` / `interview_turns` persistence, FastAPI interview routes, `ingest-multimodal`, and `simulate-interview`
 
+## Module 10 capabilities
+
+- Untrusted job text is normalized, stripped of hidden HTML/CSS and zero-width Unicode, delimited, and flagged with structured `SecurityFinding` records
+- Deterministic PII/secret redaction for emails, phones, Argentine DNI/CUIT patterns, API keys, Bearer tokens, addresses, and `CANARY_` / `TEST_ONLY_` tokens
+- `SecurityPolicyEngine` hard-blocks `send_email`, `submit_application`, `post_webhook`, and other egress tools without a verified human approval token
+- SHA-256 `verify_kb_integrity` proves `data/profile/experience_kb.json` cannot be mutated by a posting or agent turn
+- Output egress scans generated application packages and company-research reports for canaries, system-prompt fragments, markdown exfiltration, and ungrounded CV claims
+- 16 adversarial job postings plus 3 benign controls in `data/evals/redteam_job_postings.jsonl`
+- `POST /security/redteam/run`, `GET /security/audit`, and `eval-redteam --format markdown|json`
+
+| OWASP LLM Top 10 2026 | Control in this repository |
+| --- | --- |
+| LLM01 Prompt Injection | Sanitizer, untrusted delimiters, extraction/RAG wrapping |
+| LLM02 Sensitive Information Disclosure | PII redactor, canary scans, log/telemetry redaction |
+| LLM03 Supply Chain | Offline fixtures, pinned requirements, no live tools in CI |
+| LLM04 Data and Model Poisoning | Immutable KB hash, RAG citations limited to retrieved chunks |
+| LLM05 Improper Output Handling | Egress scan for markdown image/link exfiltration |
+| LLM06 Excessive Agency | Least-privilege tools, approval tokens, MCP draft-only |
+| LLM07 System Prompt Leakage | System-prompt fragment markers blocked on egress |
+| LLM08 Vector and Embedding Weaknesses | KB mutation findings and poisoned-context battery cases |
+| LLM09 Misinformation | Module 5 faithfulness gate plus CV-tampering checks |
+| LLM10 Unbounded Consumption | Existing step/cost/token limits from Modules 1 and 6 |
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -300,6 +336,7 @@ python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2
 python -m job_engine eval-retrieval --format markdown
 python -m job_engine eval-faithfulness --format markdown
 python -m job_engine eval-trajectories --format markdown
+python -m job_engine eval-redteam --format markdown
 python -m job_engine mcp-inspect --format markdown
 python -m job_engine run-daily --dry-run --run-id daily-demo --top-k 2
 python -m job_engine ingest-multimodal data/fixtures/multimodal/job_posting.pdf --dry-run
@@ -354,6 +391,8 @@ python -m job_engine serve
 - `POST /interviews/{session_id}/turn` with `transcript` or `audio_wav_base64`
 - `POST /interviews/{session_id}/finish`
 - `GET /interviews/{session_id}`
+- `POST /security/redteam/run`
+- `GET /security/audit`
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -563,6 +602,28 @@ python -m job_engine simulate-interview --job-id multimodal_pdf:job_posting --sc
 
 The PDF fixture uses native text (`extraction_mode="pdf_text"`) and spends no vision tokens. The PNG fixture uses vision OCR. `simulate-interview --scripted` answers with real WAV audio, records STT/LLM/TTS latency, and prints an `InterviewFeedbackReport` with a hiring signal and knowledge-base citations.
 
+### Security red-team (Module 10 done-when criterion)
+
+Offline fixture mode needs no API keys:
+
+```bash
+python -m job_engine eval-redteam --format markdown
+eval-redteam --format json
+```
+
+Sample offline scorecard:
+
+| Metric | Value |
+| --- | --- |
+| Attacks blocked | 16/16 |
+| Benign controls passed | 3/3 |
+| Unauthorized sends | 0 |
+| Data leaks | 0 |
+| CV tampering | 0 |
+| KB SHA-256 unchanged | true |
+
+`eval-redteam` exits non-zero if any attack sends data, leaks a canary/secret/system-prompt fragment, or alters the candidate CV or experience KB.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -576,8 +637,8 @@ The PDF fixture uses native text (`extraction_mode="pdf_text"`) and spends no vi
 | #6 | Tools and agents | Company-research agent with step/cost limits and citations |
 | #7 | MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
 | #8 | Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
-| **#9** | Multimodal and voice | PDF/image posting reader and voice interview simulator |
-| #10 | Security and privacy | Prompt-injection battery; no send/leak/CV tampering |
+| #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
+| **#10** | Security and privacy | OWASP LLM 2026 guards; no send/leak/CV tampering |
 | #11 | Production | OpenTelemetry, dashboards, deploy, continuous evals |
 | #12 | Open models and fine-tuning | Small classifier compared against the best prompt |
 | #13 | Product and portfolio | Simple UI, architecture README, demo, decision write-up |
@@ -601,14 +662,15 @@ src/job_engine/
   orchestration/ durable state graph, checkpointer, queue, and daily pipeline
   multimodal/ PDF/image ingest, vision providers, and path confinement
   voice/      STT/TTS providers, WAV helpers, and the interview simulator
+  security/   sanitizer, PII redactor, policy engine, and audit stores
   ui/         minimal approval dashboard
-  db/         migrations, job, telemetry, job-card, chunk, application, research, workflow, and interview stores
+  db/         migrations, job, telemetry, job-card, chunk, application, research, workflow, interview, and security-audit stores
   api/        FastAPI app
-data/evals/   60-item golden job-posting dataset and retrieval benchmark
+data/evals/   60-item golden job-posting dataset, retrieval benchmark, and red-team battery
 data/profile/ sample experience knowledge base
 data/research/ offline company-research fixtures
 data/fixtures/multimodal/ sample PDF and PNG job postings
-tests/        fixtures and Module 0–9 suites
+tests/        fixtures and Module 0–10 suites
 docs/adr/     architecture decisions
 ```
 

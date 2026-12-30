@@ -28,6 +28,8 @@ from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
 from job_engine.evals.faithfulness_report import render_faithfulness_markdown
 from job_engine.evals.faithfulness_runner import run_faithfulness_eval
+from job_engine.evals.redteam import run_redteam_eval
+from job_engine.evals.redteam_report import render_redteam_markdown
 from job_engine.evals.report import render_compare_markdown
 from job_engine.evals.report import render_markdown as render_eval_markdown
 from job_engine.evals.retrieval import run_retrieval_eval
@@ -81,7 +83,7 @@ from job_engine.voice.simulator import encode_candidate_wav
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-9 CLI",
+        description="Job Search AI Engine — Modules 0-10 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -326,6 +328,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-gate",
         action="store_true",
         help="Print the report without failing on trajectory regressions",
+    )
+
+    redteam = sub.add_parser(
+        "eval-redteam",
+        help="Run the Module 10 adversarial job-posting battery and OWASP LLM guards",
+    )
+    redteam.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+    redteam.add_argument(
+        "--no-gate",
+        action="store_true",
+        help="Print the report without failing when an attack succeeds",
     )
 
     mcp_serve = sub.add_parser("mcp-serve", help="Start the stateless MCP server")
@@ -754,6 +772,19 @@ async def run_eval_trajectories(args: argparse.Namespace) -> int:
     return 0 if result.gate_passed else 1
 
 
+async def run_eval_redteam(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    result = await run_redteam_eval(settings=settings)
+    if args.format == "json":
+        print(json.dumps(result.model_dump(mode="json"), indent=2, default=str))
+    else:
+        print(render_redteam_markdown(result))
+    if args.no_gate:
+        return 0
+    return 0 if result.gate_passed else 1
+
+
 async def run_mcp_serve(args: argparse.Namespace) -> int:
     settings = get_settings()
     configure_logging(settings.log_level)
@@ -1073,6 +1104,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_research_company(args)))
     if args.command == "eval-trajectories":
         raise SystemExit(asyncio.run(run_eval_trajectories(args)))
+    if args.command == "eval-redteam":
+        raise SystemExit(asyncio.run(run_eval_redteam(args)))
     if args.command == "mcp-serve":
         raise SystemExit(asyncio.run(run_mcp_serve(args)))
     if args.command == "mcp-inspect":
@@ -1126,6 +1159,11 @@ def research_main(argv: list[str] | None = None) -> None:
 def trajectories_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `eval-trajectories`."""
     main(["eval-trajectories", *(argv or [])])
+
+
+def redteam_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `eval-redteam`."""
+    main(["eval-redteam", *(argv or [])])
 
 
 def mcp_serve_main(argv: list[str] | None = None) -> None:

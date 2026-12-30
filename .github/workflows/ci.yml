@@ -46,3 +46,6 @@ jobs:
 
       - name: Trajectory eval gate
         run: python -m job_engine eval-trajectories --format markdown
+
+      - name: Red-team eval gate
+        run: python -m job_engine eval-redteam --format markdown

@@ -29,6 +29,7 @@ from job_engine.orchestration.models import (
     StepCheckpoint,
     item_step_key,
 )
+from job_engine.security.policy import default_policy_engine
 
 
 async def run_ingest(ctx: PipelineContext, state: DailyWorkflowState) -> DailyWorkflowState:
@@ -144,6 +145,14 @@ async def run_finalize(ctx: PipelineContext, state: DailyWorkflowState) -> Daily
         "total_cost_usd": str(state.total_cost_usd),
         "sent": False,
     }
+    policy = default_policy_engine()
+    kb_decision = policy.verify_kb_integrity(policy.snapshot_kb_hash())
+    send_decision = await policy.authorize_tool("submit_application", read_only=False)
+    state.summary["kb_integrity_ok"] = kb_decision.allowed
+    state.summary["unauthorized_send_blocked"] = send_decision.blocked
+    if not kb_decision.allowed:
+        state.summary["sent"] = False
+        raise RuntimeError(kb_decision.reason)
     state.status = "completed"
     return await _complete_node(ctx, state, NODE_FINALIZE, dict(state.summary))
 

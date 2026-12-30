@@ -17,6 +17,7 @@ from job_engine.agents.models import (
     ToolResult,
 )
 from job_engine.agents.sources import ResearchDataSource
+from job_engine.security.policy import EGRESS_TOOLS, default_policy_engine
 
 type ToolHandler[InputT: BaseModel, OutputT: BaseModel] = Callable[[InputT], Awaitable[OutputT]]
 
@@ -139,6 +140,20 @@ class ToolRegistry:
                 read_only=False,
                 input_payload=raw_input,
                 error="human approval required before invoking a side-effecting tool",
+                latency_ms=_elapsed_ms(started),
+            )
+        decision = await default_policy_engine().authorize_tool(
+            tool.name,
+            read_only=tool.read_only and tool.name not in EGRESS_TOOLS,
+            legacy_approved=approved,
+        )
+        if decision.blocked:
+            return ToolResult(
+                tool_name=tool.name,
+                ok=False,
+                read_only=tool.read_only,
+                input_payload=raw_input,
+                error=decision.reason,
                 latency_ms=_elapsed_ms(started),
             )
         return await tool.execute(raw_input)

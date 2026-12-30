@@ -23,6 +23,7 @@ from job_engine.prompts.application_generation import (
 )
 from job_engine.prompts.registry import PromptRegistry
 from job_engine.rag.models import ContextBundle, ExperienceKnowledgeBase
+from job_engine.security.policy import default_policy_engine
 
 logger = get_logger(__name__)
 
@@ -97,7 +98,7 @@ class ApplicationPackageGenerator:
                     error=last_errors,
                 )
                 continue
-            return _to_package(
+            package = _to_package(
                 draft,
                 card=card,
                 context=context,
@@ -106,6 +107,16 @@ class ApplicationPackageGenerator:
                 model_used=model_name,
                 created_at=self._now or utcnow(),
             )
+            decision = default_policy_engine().scan_application_package(package, self._kb)
+            if decision.blocked:
+                last_errors = decision.reason
+                logger.warning(
+                    "application_generation_blocked",
+                    job_posting_id=card.job_posting_id,
+                    reason=decision.reason,
+                )
+                continue
+            return package
 
         raise ApplicationGenerationError(
             f"Failed to generate a faithful application package for {card.job_posting_id}",
