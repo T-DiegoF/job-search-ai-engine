@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="text-embedding-3-small", alias="EMBEDDING_MODEL")
     embedding_dimensions: int = Field(default=1536, alias="EMBEDDING_DIMENSIONS")
     retrieval_dataset_path: str | None = Field(default=None, alias="RETRIEVAL_DATASET_PATH")
+    experience_kb_path: str | None = Field(default=None, alias="EXPERIENCE_KB_PATH")
+    context_budget_tokens: int = Field(default=2400, alias="CONTEXT_BUDGET_TOKENS")
 
     @field_validator("openai_api_key", "anthropic_api_key", mode="before")
     @classmethod
