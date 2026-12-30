@@ -1,14 +1,14 @@
 # Job Search AI Engine
 
-End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, voice interview practice, and OWASP LLM security guards. The repository is built module by module so each pull request adds one production-quality capability.
+End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, a durable daily pipeline, multimodal posting ingest, voice interview practice, OWASP LLM security guards, and unattended production operations. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 10 — OWASP Top 10 for LLM 2026 guardrails, PII protection, and a prompt-injection red-team battery. Modules 0–9 remain unchanged.
+**Current status:** Module 11 — OpenTelemetry tracing, cost/quality/latency dashboard, model routing and fallback, response caching, usage limits, alerts, continuous eval, and a 14-day soak harness. Modules 0–10 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–10 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, run a grounded voice interview with rubric feedback, and block prompt-injection, data-leak, unauthorized-send, and CV-tampering attacks.
+- Generated CV lines must cite a real experience. Modules 0–11 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, resume the daily pipeline without repeating completed LLM spend, ingest PDF/image postings, run a grounded voice interview with rubric feedback, block prompt-injection, data-leak, unauthorized-send, and CV-tampering attacks, and run unattended with traces, cache savings, fallback, and a known cost per application.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -106,8 +106,16 @@ flowchart LR
         AUD[(security_audit_events)]
     end
 
-    subgraph Later["Modules 11–13"]
-        PROD[M11 Production]
+    subgraph M11["Module 11 — Production ops"]
+        OTEL[OpenTelemetry traces]
+        CACHE[Exact response cache]
+        ROUTER[Tier router + fallback]
+        LIMITS[Rate and budget limits]
+        DASH[Cost / quality / latency dashboard]
+        SOAK[14-day soak harness]
+    end
+
+    subgraph Later["Modules 12–13"]
         FT[M12 Fine-tuning]
         PORT[M13 Product UI]
     end
@@ -159,12 +167,19 @@ flowchart LR
     POL --> MCP
     RT --> POL
     POL --> AUD
-    PROD -.-> API
+    CLI --> OTEL
+    DAILY --> OTEL
+    OTEL --> DASH
+    CACHE --> DASH
+    ROUTER --> CLI
+    LIMITS --> ROUTER
+    DASH --> SOAK
+    SOAK --> UI
     FT -.-> RERANK
     PORT -.-> API
 ```
 
-Modules 0–10 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, interview feedback reports, and security audit events.
+Modules 0–11 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, durable daily-run checkpoints, multimodal ingest results, interview feedback reports, security audit events, and production traces.
 
 ## Module 0 capabilities
 
@@ -624,6 +639,48 @@ Sample offline scorecard:
 
 `eval-redteam` exits non-zero if any attack sends data, leaks a canary/secret/system-prompt fragment, or alters the candidate CV or experience KB.
 
+### Production ops (Module 11 done-when criterion)
+
+Offline fixture mode needs no API keys:
+
+```bash
+python -m job_engine ops-report --days 14 --format markdown
+python -m job_engine simulate-soak --days 14 --format json
+docker compose -f docker-compose.prod.yml up --build
+```
+
+`GET /ops/dashboard` returns exact `cost_per_application_usd`, cache savings, fallback stats, eval health, active alerts, and recent traces. `GET /ops/traces` and `GET /ops/alerts` expose the same records. The `/ui` Production Ops panel shows cost per application, p95 latency, cache hit rate, eval health, and alerts.
+
+Default SLOs:
+
+| Signal | Threshold |
+| --- | --- |
+| Daily budget | alert above 80%; hard-stop non-essential calls |
+| Cost per application | 0.05 USD |
+| p95 latency | 2500 ms |
+| Extraction pass rate | 0.90 |
+| Red-team pass rate | 1.00 |
+| Fallback rate | 0.20 |
+
+Sample 14-day unattended soak:
+
+| Metric | Value |
+| --- | --- |
+| Days succeeded | 14/14 |
+| Applications generated | 28 |
+| Total cost USD | 0.0186512000 |
+| Cost per application USD | 0.0006661143 |
+| Cache savings USD | 0.0000741000 |
+| Cache hit rate | 0.116 |
+| Fallback recovered | true |
+| Retirement rerouted | true |
+| Traces recorded | 127 |
+| Alerts recorded | 1 |
+| Latency p50 / p95 ms | 0.094 / 0.133 |
+| Eval health | extraction 1.000, faithfulness 0 unsupported, nDCG@10 0.908, red-team 1.000 |
+
+Day 5 injects a primary-provider outage and recovers through fallback. Day 8 requests `mock-economy-legacy` and migrates to `mock-economy`. Repeated extract prompts hit the SHA-256 cache at `$0.00`. The soak exits non-zero if any day fails or cost per application is not positive.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -638,8 +695,8 @@ Sample offline scorecard:
 | #7 | MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
 | #8 | Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
 | #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
-| **#10** | Security and privacy | OWASP LLM 2026 guards; no send/leak/CV tampering |
-| #11 | Production | OpenTelemetry, dashboards, deploy, continuous evals |
+| #10 | Security and privacy | OWASP LLM 2026 guards; no send/leak/CV tampering |
+| **#11** | Production | OpenTelemetry, dashboards, deploy, continuous evals, 14-day unattended soak |
 | #12 | Open models and fine-tuning | Small classifier compared against the best prompt |
 | #13 | Product and portfolio | Simple UI, architecture README, demo, decision write-up |
 
@@ -663,14 +720,15 @@ src/job_engine/
   multimodal/ PDF/image ingest, vision providers, and path confinement
   voice/      STT/TTS providers, WAV helpers, and the interview simulator
   security/   sanitizer, PII redactor, policy engine, and audit stores
+  ops/        tracing, cache, routing, limits, alerts, metrics, and soak harness
   ui/         minimal approval dashboard
-  db/         migrations, job, telemetry, job-card, chunk, application, research, workflow, interview, and security-audit stores
+  db/         migrations, job, telemetry, job-card, chunk, application, research, workflow, interview, security-audit, and ops-alert stores
   api/        FastAPI app
 data/evals/   60-item golden job-posting dataset, retrieval benchmark, and red-team battery
 data/profile/ sample experience knowledge base
 data/research/ offline company-research fixtures
 data/fixtures/multimodal/ sample PDF and PNG job postings
-tests/        fixtures and Module 0–10 suites
+tests/        fixtures and Module 0–11 suites
 docs/adr/     architecture decisions
 ```
 
