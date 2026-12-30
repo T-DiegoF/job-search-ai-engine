@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from job_engine.api.app import create_app
 from job_engine.config import Settings
 from job_engine.db.memory import InMemoryJobRepository
+from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.domain.models import CandidateFilterProfile
 from job_engine.filters.engine import HardFilterEngine
 
@@ -27,6 +28,11 @@ def fixtures_dir() -> Path:
 @pytest.fixture
 def memory_repo() -> InMemoryJobRepository:
     return InMemoryJobRepository()
+
+
+@pytest.fixture
+def telemetry_repo() -> InMemoryTelemetryRepository:
+    return InMemoryTelemetryRepository()
 
 
 @pytest.fixture
@@ -48,7 +54,15 @@ def filter_engine() -> HardFilterEngine:
 
 
 @pytest.fixture
-def api_client(settings: Settings, memory_repo: InMemoryJobRepository) -> Iterator[TestClient]:
-    app = create_app(settings=settings, repository=memory_repo)
+def api_client(
+    settings: Settings,
+    memory_repo: InMemoryJobRepository,
+    telemetry_repo: InMemoryTelemetryRepository,
+) -> Iterator[TestClient]:
+    app = create_app(
+        settings=settings,
+        repository=memory_repo,
+        telemetry_repository=telemetry_repo,
+    )
     with TestClient(app) as client:
         yield client

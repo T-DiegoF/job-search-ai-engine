@@ -1,4 +1,4 @@
-"""CLI entrypoint for fixture dry-runs, live ingestion, and the API server."""
+"""CLI entrypoint for ingestion, the API server, and the LLM benchmark."""
 
 from __future__ import annotations
 
@@ -7,23 +7,36 @@ import asyncio
 import json
 from typing import Any
 
-from job_engine.config import get_settings
+from job_engine.config import Settings, get_settings
 from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
 from job_engine.db.repository import JobListFilters, JobRepository
+from job_engine.db.telemetry import TelemetryRepository
+from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
+from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
 from job_engine.filters.engine import HardFilterEngine, default_profile
 from job_engine.ingest.factory import build_connectors
 from job_engine.ingest.pipeline import IngestPipeline
-from job_engine.logging import configure_logging, get_logger
-
-logger = get_logger(__name__)
+from job_engine.llm.benchmark import (
+    LIVE_ANTHROPIC_MODELS,
+    LIVE_OPENAI_MODELS,
+    OFFLINE_MODELS,
+    BenchmarkReport,
+    build_offline_mock,
+    merge_reports,
+    render_markdown,
+    run_benchmark,
+)
+from job_engine.llm.client import InstrumentedLLMClient
+from job_engine.llm.factory import build_llm_client
+from job_engine.logging import configure_logging
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Module 0 CLI",
+        description="Job Search AI Engine — Modules 0-1 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -51,6 +64,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub.add_parser("serve", help="Start the FastAPI service")
+
+    benchmark = sub.add_parser(
+        "llm-benchmark",
+        help="Compare model tiers on job-search tasks and emit a quantitative report",
+    )
+    benchmark.add_argument(
+        "--mode",
+        choices=("offline", "live"),
+        default="offline",
+        help="offline uses the deterministic mock; live calls a provider when keys are set",
+    )
+    benchmark.add_argument(
+        "--provider",
+        choices=("openai", "anthropic"),
+        default="openai",
+        help="Live provider to benchmark",
+    )
+    benchmark.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+    benchmark.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Keep telemetry in memory even if DATABASE_URL is set",
+    )
     return parser
 
 
@@ -61,6 +102,17 @@ async def _repository_from_settings(dry_run: bool) -> tuple[JobRepository, Any]:
     pool = await create_pool(settings.database_url)
     await apply_migrations(pool)
     return PostgresJobRepository(pool), pool
+
+
+async def _telemetry_from_settings(
+    dry_run: bool,
+) -> tuple[TelemetryRepository, Any]:
+    settings = get_settings()
+    if dry_run or not settings.database_url:
+        return InMemoryTelemetryRepository(), None
+    pool = await create_pool(settings.database_url)
+    await apply_migrations(pool)
+    return PostgresTelemetryRepository(pool), pool
 
 
 async def run_ingest(args: argparse.Namespace) -> int:
@@ -98,6 +150,48 @@ async def run_ingest(args: argparse.Namespace) -> int:
             await pool.close()
 
 
+async def run_llm_benchmark(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    telemetry, pool = await _telemetry_from_settings(args.dry_run)
+    try:
+        report = await _execute_benchmark(settings, telemetry, args)
+        if args.format == "json":
+            print(json.dumps(report.model_dump(mode="json"), indent=2, default=str))
+        else:
+            print(render_markdown(report))
+        successes = int(report.totals.get("success_count") or 0)
+        return 0 if successes == len(report.runs) else 1
+    finally:
+        if pool is not None:
+            await pool.close()
+
+
+async def _execute_benchmark(
+    settings: Settings,
+    telemetry: TelemetryRepository,
+    args: argparse.Namespace,
+) -> BenchmarkReport:
+    if args.mode == "offline":
+        partials: list[BenchmarkReport] = []
+        for model in OFFLINE_MODELS:
+            client = InstrumentedLLMClient(
+                build_offline_mock(model),
+                telemetry,
+                max_attempts=1,
+            )
+            partials.append(await run_benchmark(client, mode="offline", models=(model,), repeats=1))
+            await client.aclose()
+        return merge_reports("offline", partials)
+
+    models = LIVE_OPENAI_MODELS if args.provider == "openai" else LIVE_ANTHROPIC_MODELS
+    client = build_llm_client(settings, telemetry, mode=args.provider)
+    try:
+        return await run_benchmark(client, mode="live", models=models, repeats=1)
+    finally:
+        await client.aclose()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -106,7 +200,14 @@ def main(argv: list[str] | None = None) -> None:
 
         run()
         return
+    if args.command == "llm-benchmark":
+        raise SystemExit(asyncio.run(run_llm_benchmark(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
+
+
+def benchmark_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `llm-benchmark`."""
+    main(["llm-benchmark", *(argv or [])])
 
 
 if __name__ == "__main__":

@@ -1,3 +1,3 @@
-"""Job Search AI Engine — Module 0 engineering foundation."""
+"""Job Search AI Engine — Modules 0-1 engineering foundation and LLM client."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

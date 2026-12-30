@@ -1,4 +1,4 @@
-"""FastAPI service for health, job listing, and ingestion runs."""
+"""FastAPI service for health, job listing, ingestion runs, and LLM telemetry."""
 
 from __future__ import annotations
 
@@ -14,10 +14,15 @@ from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
 from job_engine.db.repository import JobListFilters, JobRepository
+from job_engine.db.telemetry import TelemetryRepository
+from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
+from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
 from job_engine.domain.models import IngestReport, JobPosting
 from job_engine.filters.engine import HardFilterEngine, default_profile
 from job_engine.ingest.factory import build_connectors
 from job_engine.ingest.pipeline import IngestPipeline
+from job_engine.llm.models import LLMCallRecord, TelemetryListFilters, TelemetrySummary
+from job_engine.llm.telemetry import summarize_calls
 from job_engine.logging import configure_logging, get_logger
 
 logger = get_logger(__name__)
@@ -60,10 +65,18 @@ class IngestRunResponse(BaseModel):
     rejected_filters: int | None = None
 
 
+class TelemetryListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_returned: int
+    calls: list[LLMCallRecord]
+
+
 def create_app(
     *,
     settings: Settings | None = None,
     repository: JobRepository | None = None,
+    telemetry_repository: TelemetryRepository | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn and tests."""
     settings = settings or get_settings()
@@ -74,13 +87,16 @@ def create_app(
         pool = None
         if repository is not None:
             app.state.repository = repository
+            app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
             app.state.repository = PostgresJobRepository(pool)
+            app.state.telemetry = telemetry_repository or PostgresTelemetryRepository(pool)
             app.state.pool = pool
         else:
             app.state.repository = InMemoryJobRepository()
+            app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
         app.state.settings = settings
         logger.info("api_started", storage="postgres" if settings.database_url else "memory")
         try:
@@ -91,8 +107,8 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.1.0",
-        description="Module 0: idempotent multi-source ingestion and deterministic hard filters.",
+        version="0.2.0",
+        description=("Module 0 ingestion and hard filters, plus Module 1 LLM telemetry endpoints."),
         lifespan=lifespan,
     )
 
@@ -167,6 +183,29 @@ def create_app(
             passed_filters=passed_count,
             rejected_filters=rejected_count,
         )
+
+    @app.get("/llm/telemetry", response_model=TelemetryListResponse)
+    async def list_llm_telemetry(
+        model: str | None = None,
+        task_name: str | None = None,
+        status: Literal["success", "error"] | None = None,
+        limit: int = Query(default=50, ge=1, le=500),
+    ) -> TelemetryListResponse:
+        ledger: TelemetryRepository = app.state.telemetry
+        calls = await ledger.list_calls(
+            TelemetryListFilters(
+                model=model,
+                task_name=task_name,
+                status=status,
+                limit=limit,
+            )
+        )
+        return TelemetryListResponse(total_returned=len(calls), calls=calls)
+
+    @app.get("/llm/telemetry/summary", response_model=TelemetrySummary)
+    async def llm_telemetry_summary() -> TelemetrySummary:
+        ledger: TelemetryRepository = app.state.telemetry
+        return summarize_calls(await ledger.list_all())
 
     return app
 
