@@ -17,20 +17,24 @@ from job_engine.domain.job_card import JobCard
 from job_engine.domain.models import JobPosting
 from job_engine.llm.models import LLMCallRecord
 from job_engine.orchestration.context import PipelineContext
+from job_engine.orchestration.paths import confined_path, resolve_state_dir
+
+RUNTIME_FILENAME = "runtime.json"
 
 
 class DailyRuntimeSnapshot:
     """JSON snapshot of jobs, cards, applications, research, and telemetry."""
 
     def __init__(self, root: Path) -> None:
-        self._path = root / "runtime.json"
-        root.mkdir(parents=True, exist_ok=True)
+        self._root = resolve_state_dir(root)
+        self._root.mkdir(parents=True, exist_ok=True)
 
     async def restore(self, ctx: PipelineContext) -> None:
         """Load a previous dry-run snapshot into memory repositories."""
-        if not self._path.is_file():
+        snapshot_path = confined_path(self._root, RUNTIME_FILENAME)
+        if not snapshot_path.is_file():
             return
-        payload = json.loads(self._path.read_text(encoding="utf-8"))
+        payload = json.loads(snapshot_path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict):
             return
         await _restore_jobs(ctx, payload.get("jobs") or [])
@@ -48,7 +52,8 @@ class DailyRuntimeSnapshot:
             "research": await _dump_research(ctx),
             "telemetry": await _dump_telemetry(ctx),
         }
-        self._path.write_text(json.dumps(payload, default=str), encoding="utf-8")
+        snapshot_path = confined_path(self._root, RUNTIME_FILENAME)
+        snapshot_path.write_text(json.dumps(payload, default=str), encoding="utf-8")
 
 
 async def _dump_jobs(ctx: PipelineContext) -> list[dict[str, Any]]:

@@ -60,6 +60,7 @@ from job_engine.orchestration.errors import SimulatedCrash, WorkflowNotFoundErro
 from job_engine.orchestration.factory import DEFAULT_STATE_DIR, build_cli_pipeline
 from job_engine.orchestration.file_runtime import DailyRuntimeSnapshot
 from job_engine.orchestration.models import CrashPlan
+from job_engine.orchestration.paths import resolve_state_dir, validate_run_id
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.search.factory import build_embedding_provider, build_search_index
 from job_engine.search.models import RetrievalMode
@@ -742,8 +743,8 @@ async def run_mcp_inspect(args: argparse.Namespace) -> int:
 
 def _state_dir(args: argparse.Namespace, settings: Settings) -> Path:
     if args.state_dir:
-        return Path(args.state_dir)
-    return settings.daily_state_dir or DEFAULT_STATE_DIR
+        return resolve_state_dir(Path(args.state_dir))
+    return resolve_state_dir(settings.daily_state_dir or DEFAULT_STATE_DIR)
 
 
 async def run_daily_pipeline(args: argparse.Namespace) -> int:
@@ -754,7 +755,12 @@ async def run_daily_pipeline(args: argparse.Namespace) -> int:
         after_research_items=args.crash_after_research_items,
     )
     dry_run = bool(args.dry_run or not settings.database_url)
-    state_dir = _state_dir(args, settings)
+    try:
+        state_dir = _state_dir(args, settings)
+        run_id = validate_run_id(args.run_id or default_run_id())
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}, indent=2))
+        return 1
     pipeline, ctx, client, pool = await build_cli_pipeline(
         settings,
         dry_run=dry_run,
@@ -765,13 +771,11 @@ async def run_daily_pipeline(args: argparse.Namespace) -> int:
     try:
         if snapshot is not None:
             await snapshot.restore(ctx)
-        run_id = args.run_id or default_run_id()
         state = await pipeline.start(run_id=run_id, mode=args.mode, top_k=args.top_k)
         payload = (await pipeline.describe(state.run_id)).model_dump(mode="json")
         print(json.dumps(payload, indent=2, default=str))
         return 0 if state.status in {"awaiting_approval", "completed"} else 1
     except SimulatedCrash as exc:
-        run_id = args.run_id or default_run_id()
         try:
             payload = (await pipeline.describe(run_id)).model_dump(mode="json")
             print(json.dumps(payload, indent=2, default=str))
@@ -790,7 +794,12 @@ async def resume_daily_pipeline(args: argparse.Namespace) -> int:
     settings = get_settings()
     configure_logging(settings.log_level)
     dry_run = bool(args.dry_run or not settings.database_url)
-    state_dir = _state_dir(args, settings)
+    try:
+        state_dir = _state_dir(args, settings)
+        run_id = validate_run_id(args.run_id)
+    except ValueError as exc:
+        print(json.dumps({"error": str(exc)}, indent=2))
+        return 1
     pipeline, ctx, client, pool = await build_cli_pipeline(
         settings,
         dry_run=dry_run,
@@ -800,12 +809,12 @@ async def resume_daily_pipeline(args: argparse.Namespace) -> int:
     try:
         if snapshot is not None:
             await snapshot.restore(ctx)
-        state = await pipeline.resume(args.run_id)
+        state = await pipeline.resume(run_id)
         payload = (await pipeline.describe(state.run_id)).model_dump(mode="json")
         print(json.dumps(payload, indent=2, default=str))
         return 0 if state.status in {"awaiting_approval", "completed"} else 1
     except WorkflowNotFoundError:
-        print(json.dumps({"error": "workflow run not found", "run_id": args.run_id}, indent=2))
+        print(json.dumps({"error": "workflow run not found", "run_id": run_id}, indent=2))
         return 1
     finally:
         if snapshot is not None:

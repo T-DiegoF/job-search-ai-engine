@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from job_engine.orchestration.paths import validate_run_id
+
 WorkflowStatus = Literal["running", "awaiting_approval", "completed", "failed"]
 CheckpointStatus = Literal["succeeded", "failed"]
 TaskStatus = Literal["pending", "running", "succeeded", "failed"]
@@ -69,10 +71,7 @@ class DailyWorkflowState(BaseModel):
     @field_validator("run_id")
     @classmethod
     def require_run_id(cls, value: str) -> str:
-        text = value.strip()
-        if not text:
-            raise ValueError("run_id must not be empty")
-        return text
+        return validate_run_id(value)
 
     @field_validator("completed_steps", mode="before")
     @classmethod
@@ -96,6 +95,12 @@ class StepCheckpoint(BaseModel):
     run_id: str
     step_key: str
     status: CheckpointStatus
+
+    @field_validator("run_id")
+    @classmethod
+    def require_checkpoint_run_id(cls, value: str) -> str:
+        return validate_run_id(value)
+
     output: dict[str, Any] = Field(default_factory=dict)
     attempts: int = Field(default=1, ge=0)
     cost_usd: Decimal = Decimal("0")
@@ -111,6 +116,12 @@ class QueuedTask(BaseModel):
     task_id: str
     run_id: str
     node: str
+
+    @field_validator("run_id")
+    @classmethod
+    def require_task_run_id(cls, value: str) -> str:
+        return validate_run_id(value)
+
     payload: dict[str, Any] = Field(default_factory=dict)
     status: TaskStatus = "pending"
     attempts: int = Field(default=0, ge=0)
@@ -134,6 +145,13 @@ class DailyWorkflowStartRequest(BaseModel):
     run_id: str | None = None
     mode: IngestMode = "fixture"
     top_k: int = Field(default=5, ge=1, le=50)
+
+    @field_validator("run_id")
+    @classmethod
+    def require_optional_run_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_run_id(value)
 
 
 class DailyWorkflowResumeRequest(BaseModel):

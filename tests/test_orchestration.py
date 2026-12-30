@@ -11,12 +11,15 @@ from fastapi.testclient import TestClient
 
 from job_engine.cli import main
 from job_engine.config import Settings
+from job_engine.orchestration.checkpointer_file import FileCheckpointer
 from job_engine.orchestration.checkpointer_memory import InMemoryCheckpointer
 from job_engine.orchestration.daily_pipeline import DailyPipeline
 from job_engine.orchestration.errors import SimulatedCrash, TransientStepError
 from job_engine.orchestration.factory import build_memory_pipeline
+from job_engine.orchestration.file_runtime import DailyRuntimeSnapshot
 from job_engine.orchestration.langgraph_compat import LangGraphCompatAdapter
 from job_engine.orchestration.models import CrashPlan, HumanApproval, item_step_key
+from job_engine.orchestration.paths import confined_path, resolve_state_dir, validate_run_id
 from job_engine.orchestration.queue import InMemoryTaskQueue, new_task
 from job_engine.orchestration.retry import StepRetryPolicy
 
@@ -304,3 +307,44 @@ async def test_langgraph_compat_boundary_exports_daily_nodes(settings: Settings)
         assert "langgraph" not in spec
     finally:
         await client.aclose()
+
+
+def test_run_id_and_state_dir_reject_path_traversal(tmp_path: Path) -> None:
+    assert validate_run_id("daily-20261230") == "daily-20261230"
+    with pytest.raises(ValueError):
+        validate_run_id("../etc/passwd")
+    with pytest.raises(ValueError):
+        validate_run_id("run/id")
+    with pytest.raises(ValueError):
+        validate_run_id("run\\id")
+
+    base = resolve_state_dir(tmp_path / "daily")
+    confined = confined_path(base, "runtime.json")
+    assert confined.is_relative_to(base)
+    with pytest.raises(ValueError):
+        confined_path(base, "..", "escape.json")
+
+    snapshot = DailyRuntimeSnapshot(base)
+    checkpointer = FileCheckpointer(base / "checkpoints")
+    assert snapshot._root == base
+    with pytest.raises(ValueError):
+        checkpointer._run_dir("../outside")
+
+
+def test_cli_rejects_unsafe_run_id_and_state_dir(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(SystemExit) as bad_run:
+        main(
+            [
+                "run-daily",
+                "--run-id",
+                "../escape",
+                "--dry-run",
+                "--state-dir",
+                str(tmp_path / "daily"),
+            ]
+        )
+    assert bad_run.value.code == 1
+    assert "run_id must match" in capsys.readouterr().out
