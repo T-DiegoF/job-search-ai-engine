@@ -129,6 +129,13 @@ PRICING_CATALOG: dict[str, ModelPricing] = {
     "gpt-4o-mini-2024-07-18": _price(
         "gpt-4o-mini-2024-07-18", "openai", "economy", 128_000, "0.15", "0.60", "0.075", "0.15"
     ),
+    "llama-3.2-3b": _price(
+        "llama-3.2-3b", "local-open-model", "economy", 128_000, "0", "0", "0", "0"
+    ),
+    "qwen2.5-3b": _price("qwen2.5-3b", "local-open-model", "economy", 128_000, "0", "0", "0", "0"),
+    "local-open-model": _price(
+        "local-open-model", "local-open-model", "economy", 128_000, "0", "0", "0", "0"
+    ),
 }
 
 TIER_MODELS: dict[ModelTier, tuple[str, ...]] = {
