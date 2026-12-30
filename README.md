@@ -89,7 +89,7 @@ The Compose database uses `pgvector/pgvector:pg16` so Module 4 can add embedding
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install --only-binary :all: -r requirements.txt -r requirements-dev.txt
+pip install --only-binary :all: --require-hashes -r requirements-dev.txt
 pip install --no-deps -e .
 cp .env.example .env
 ```

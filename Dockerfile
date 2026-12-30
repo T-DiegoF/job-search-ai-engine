@@ -10,8 +10,7 @@ WORKDIR /app
 COPY pyproject.toml README.md requirements.txt ./
 COPY src ./src
 
-RUN pip install --only-binary :all: --upgrade pip \
-    && pip install --only-binary :all: -r requirements.txt \
+RUN pip install --only-binary :all: --require-hashes -r requirements.txt \
     && pip install --no-deps . \
     && useradd --create-home --uid 10001 appuser
 
