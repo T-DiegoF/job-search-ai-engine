@@ -2,13 +2,13 @@
 
 End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 4 — embeddings, pgvector hybrid search, profile-fit reranking, and semantic deduplication. Modules 0–3 remain unchanged.
+**Current status:** Module 5 — grounded RAG application drafts, faithfulness evals, and a human approval UI. Modules 0–4 remain unchanged. Modules 0–5 are the first daily-usable milestone.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–4 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, and rank jobs against the owner profile.
+- Generated CV lines must cite a real experience. Modules 0–5 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, and draft cited applications that stay pending until a human decides.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -59,8 +59,15 @@ flowchart LR
         RETEVAL[recall@k / nDCG eval]
     end
 
-    subgraph Later["Modules 5–13"]
-        RAG[M5 RAG CV / letters]
+    subgraph M5["Module 5 — RAG and approval"]
+        KB[Experience KB]
+        CTX[Context pipeline]
+        GEN[Cited CV / letter / email]
+        FAITH[Faithfulness eval]
+        UI[Approval UI]
+    end
+
+    subgraph Later["Modules 6–13"]
         AGT[M6 Company research agent]
         MCP[M7 MCP server]
         ORC[M8 Orchestration]
@@ -68,7 +75,7 @@ flowchart LR
         SEC[M10 Security]
         PROD[M11 Production]
         FT[M12 Fine-tuning]
-        UI[M13 Product UI]
+        PORT[M13 Product UI]
     end
 
     GH --> ING
@@ -90,19 +97,20 @@ flowchart LR
     EXT --> CARDS
     CARDS --> FIL
     EXT --> GOLD --> CHECKS --> JUDGE --> GATE
-    GATE --> EMB --> HYB --> RERANK --> RAG
+    GATE --> EMB --> HYB --> RERANK --> KB --> CTX --> GEN --> FAITH
     HYB --> DEDUP
     RERANK --> RETEVAL
-    RAG --> AGT --> ORC
+    GEN --> UI
+    FAITH --> AGT --> ORC
     MCP -.-> DB
     MM -.-> EXT
     SEC -.-> ORC
     PROD -.-> API
     FT -.-> RERANK
-    UI -.-> API
+    PORT -.-> API
 ```
 
-Modules 0–4 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, and ranked search results.
+Modules 0–5 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, and pending-review application packages.
 
 ## Module 0 capabilities
 
@@ -156,6 +164,16 @@ Modules 0–4 are the implemented slice. Later modules consume the same `JobPost
 - Labeled retrieval benchmark with `recall@k`, `nDCG@k`, and `MRR`
 - `GET /search/ranked`, `GET /jobs/duplicates`, `rank-jobs`, and `eval-retrieval`
 
+## Module 5 capabilities
+
+- Structured sample experience KB with stable citation IDs such as `exp:fintech-wallet-api`
+- Structure-aware chunking, job-card query rewriting, hybrid chunk retrieval, and token-budget compaction
+- `should_use_rag` skips selective retrieval when the full KB already fits the context budget
+- Grounded `ApplicationPackage` generation for CV bullets, cover letter, outreach email draft, and FAQ answers
+- Faithfulness eval that requires 0 unsupported claims and catches injected fabricated skills or metrics
+- Human-in-the-loop approval: `pending_review | approved | rejected`, never auto-sends
+- Minimal dashboard at `GET /ui`
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -195,6 +213,7 @@ mypy src/job_engine tests
 pytest -q
 python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2 --dry-run
 python -m job_engine eval-retrieval --format markdown
+python -m job_engine eval-faithfulness --format markdown
 ```
 
 ### Live board ingestion
@@ -231,6 +250,10 @@ python -m job_engine serve
 - `GET /evals/latest`
 - `GET /search/ranked?mode=hybrid&top_k=10&apply_hard_filters=true`
 - `GET /jobs/duplicates`
+- `POST /applications/generate/{job_id}`
+- `GET /applications` and `GET /applications/{application_id}`
+- `POST /applications/{application_id}/decision` with `approve` or `reject`
+- `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
 
@@ -337,6 +360,23 @@ Sample offline comparison on the labeled retrieval benchmark:
 
 Hybrid search beats keyword-only retrieval on recall@10 and nDCG@k. Hybrid+rerank widens that gap by promoting backend/fintech fits and demoting keyword traps such as recruiting, writing, and frontend roles. `eval-retrieval` exits non-zero if that comparison fails.
 
+### Grounded applications (Module 5 done-when criterion)
+
+Offline generation needs no API keys:
+
+```bash
+python -m job_engine serve
+```
+
+Open http://127.0.0.1:8000/ui, load fixture jobs, generate a cited package, and approve or reject it. Then run the faithfulness gate:
+
+```bash
+python -m job_engine eval-faithfulness --format markdown
+eval-faithfulness --format json
+```
+
+The gate passes only when generated packages contain 0 unsupported claims and an injected fabricated Kubernetes/Google claim is caught.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -345,8 +385,8 @@ Hybrid search beats keyword-only retrieval on recall@10 and nDCG@k. Hybrid+reran
 | #1 | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors; telemetry API; quantitative model benchmark |
 | #2 | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
 | #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
-| **#4** | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
-| #5 | RAG and context engineering | Grounded CV and cover-letter generation with citations |
+| #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
+| **#5** | RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations, faithfulness evals, and approval UI |
 | #6 | Tools and agents | Company-research agent with step/cost limits and citations |
 | #7 | MCP | MCP server exposing jobs, cards, and applications |
 | #8 | Orchestration | Durable daily flow that pauses for human approval |
@@ -368,10 +408,14 @@ src/job_engine/
   extract/    JobCard extraction, repair retries, mock responder
   evals/      golden checks, judge, calibration, reports, CI gate, and retrieval metrics
   search/     embeddings, BM25/vector/hybrid index, reranker, and dedup
-  db/         migrations, job, telemetry, and job-card repositories
+  rag/        experience KB, chunking, query rewrite, and context compaction
+  applications/ grounded package generation and human approval workflow
+  ui/         minimal approval dashboard
+  db/         migrations, job, telemetry, job-card, chunk, and application repositories
   api/        FastAPI app
 data/evals/   60-item golden job-posting dataset and retrieval benchmark
-tests/        fixtures and Module 0–4 suites
+data/profile/ sample experience knowledge base
+tests/        fixtures and Module 0–5 suites
 docs/adr/     architecture decisions
 ```
 

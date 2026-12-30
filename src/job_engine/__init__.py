@@ -1,3 +1,3 @@
-"""Job Search AI Engine — Modules 0-4 foundation, extraction, evaluations, and search."""
+"""Job Search AI Engine — Modules 0-5 foundation, ranking, and grounded applications."""
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
