@@ -7,8 +7,8 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from job_engine.agents.factory import build_research_client
@@ -60,6 +60,8 @@ from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.models import LLMCallRecord, TelemetryListFilters, TelemetrySummary
 from job_engine.llm.telemetry import summarize_calls
 from job_engine.logging import configure_logging, get_logger
+from job_engine.mcp.runtime import runtime_from_app_state
+from job_engine.mcp.transport import handle_http_mcp
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.rag.pipeline import RagPipeline
 from job_engine.search.factory import build_embedding_provider, build_search_index
@@ -262,12 +264,12 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.7.0",
+        version="0.8.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
-            "Module 4 hybrid search, Module 5 grounded applications, and "
-            "Module 6 company research."
+            "Module 4 hybrid search, Module 5 grounded applications, "
+            "Module 6 company research, and Module 7 stateless MCP."
         ),
         lifespan=lifespan,
     )
@@ -542,6 +544,11 @@ def create_app(
         if report is None:
             raise HTTPException(status_code=404, detail="Company research report not found")
         return report
+
+    @app.post("/mcp")
+    async def mcp_endpoint(request: Request) -> Response:
+        runtime = runtime_from_app_state(app.state, settings)
+        return await handle_http_mcp(request, runtime, settings)
 
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:
