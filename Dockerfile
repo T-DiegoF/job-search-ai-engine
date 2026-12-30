@@ -9,6 +9,7 @@ WORKDIR /app
 
 COPY pyproject.toml README.md requirements.txt ./
 COPY src ./src
+COPY data ./data
 
 RUN pip install --only-binary :all: --upgrade pip \
     && pip install --only-binary :all: -r requirements.txt \

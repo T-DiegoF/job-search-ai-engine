@@ -1,4 +1,4 @@
-"""CLI entrypoint for ingestion, extraction, the API server, and the LLM benchmark."""
+"""CLI entrypoint for ingestion, extraction, evals, the API server, and the LLM benchmark."""
 
 from __future__ import annotations
 
@@ -18,6 +18,9 @@ from job_engine.db.repository import JobListFilters, JobRepository
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
+from job_engine.evals.report import render_compare_markdown
+from job_engine.evals.report import render_markdown as render_eval_markdown
+from job_engine.evals.runner import DEFAULT_EVAL_PROMPT_ID, compare_prompts, run_evals
 from job_engine.extract.factory import build_extraction_client
 from job_engine.extract.pipeline import JobCardExtractor
 from job_engine.extract.service import ExtractionService
@@ -43,7 +46,7 @@ from job_engine.prompts.registry import default_prompt_registry
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-2 CLI",
+        description="Job Search AI Engine — Modules 0-3 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -134,6 +137,50 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-ingest",
         action="store_true",
         help="Extract already stored jobs without running fixture ingestion first",
+    )
+
+    evals = sub.add_parser(
+        "run-evals",
+        help="Run the golden eval suite and CI regression gate",
+    )
+    evals.add_argument(
+        "--mode",
+        choices=("offline", "live"),
+        default="offline",
+        help="offline uses the deterministic mock; live calls a provider when keys are set",
+    )
+    evals.add_argument(
+        "--prompt-version",
+        default=DEFAULT_EVAL_PROMPT_ID,
+        help="Prompt registry id such as job_extraction/v2",
+    )
+    evals.add_argument(
+        "--compare",
+        nargs=2,
+        metavar=("BASELINE", "CANDIDATE"),
+        default=None,
+        help="Compare two prompt versions side by side",
+    )
+    evals.add_argument(
+        "--model",
+        default=None,
+        help="Model name used for extraction and judging",
+    )
+    evals.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+    evals.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Keep telemetry in memory even if DATABASE_URL is set",
+    )
+    evals.add_argument(
+        "--no-gate",
+        action="store_true",
+        help="Print the report without failing on threshold breaches",
     )
     return parser
 
@@ -303,6 +350,49 @@ async def run_extract_jobs(args: argparse.Namespace) -> int:
             await pool.close()
 
 
+async def run_eval_suite(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    telemetry, pool = await _telemetry_from_settings(args.dry_run)
+    apply_gate = not args.no_gate
+    try:
+        if args.compare:
+            comparison = await compare_prompts(
+                args.compare[0],
+                args.compare[1],
+                mode=args.mode,
+                model=args.model,
+                settings=settings,
+                apply_gate=apply_gate,
+            )
+            if args.format == "json":
+                print(json.dumps(comparison.model_dump(mode="json"), indent=2, default=str))
+            else:
+                print(render_compare_markdown(comparison))
+                print(render_eval_markdown(comparison.candidate))
+            if apply_gate and not comparison.candidate.gate_passed:
+                return 1
+            return 0
+        result = await run_evals(
+            prompt_version=args.prompt_version,
+            mode=args.mode,
+            model=args.model,
+            settings=settings,
+            telemetry=telemetry,
+            apply_gate=apply_gate,
+        )
+        if args.format == "json":
+            print(json.dumps(result.model_dump(mode="json"), indent=2, default=str))
+        else:
+            print(render_eval_markdown(result))
+        if apply_gate and not result.gate_passed:
+            return 1
+        return 0
+    finally:
+        if pool is not None:
+            await pool.close()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -315,6 +405,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_llm_benchmark(args)))
     if args.command == "extract-jobs":
         raise SystemExit(asyncio.run(run_extract_jobs(args)))
+    if args.command == "run-evals":
+        raise SystemExit(asyncio.run(run_eval_suite(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -326,6 +418,11 @@ def benchmark_main(argv: list[str] | None = None) -> None:
 def extract_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `extract-jobs`."""
     main(["extract-jobs", *(argv or [])])
+
+
+def evals_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `run-evals`."""
+    main(["run-evals", *(argv or [])])
 
 
 if __name__ == "__main__":

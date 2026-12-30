@@ -2,13 +2,13 @@
 
 End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 2 — versioned prompt registry and validated job-card extractor. Modules 0 and 1 remain unchanged.
+**Current status:** Module 3 — golden eval dataset, calibrated LLM judge, and CI regression gate. Modules 0–2 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–2 store postings, measure model calls, and extract only stated facts.
+- Generated CV lines must cite a real experience. Later modules enforce this; Modules 0–3 store postings, measure model calls, extract only stated facts, and fail CI when a prompt regresses.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -44,8 +44,14 @@ flowchart LR
         CARDS[(job_cards)]
     end
 
-    subgraph Later["Modules 3–13"]
-        EVAL[M3 Evals]
+    subgraph M3["Module 3 — Evaluations"]
+        GOLD[Golden dataset]
+        CHECKS[Deterministic checks]
+        JUDGE[Calibrated LLM judge]
+        GATE[CI regression gate]
+    end
+
+    subgraph Later["Modules 4–13"]
         RANK[M4 Hybrid ranking]
         RAG[M5 RAG CV / letters]
         AGT[M6 Company research agent]
@@ -76,7 +82,8 @@ flowchart LR
     CLI --> PROMPT --> EXT
     EXT --> CARDS
     CARDS --> FIL
-    EXT --> EVAL --> RANK --> RAG --> AGT --> ORC
+    EXT --> GOLD --> CHECKS --> JUDGE --> GATE --> RANK
+    RANK --> RAG --> AGT --> ORC
     MCP -.-> DB
     MM -.-> EXT
     SEC -.-> ORC
@@ -85,7 +92,7 @@ flowchart LR
     UI -.-> API
 ```
 
-Modules 0–2 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, and instrumented LLM client.
+Modules 0–3 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, and eval gate.
 
 ## Module 0 capabilities
 
@@ -118,6 +125,15 @@ Modules 0–2 are the implemented slice. Later modules consume the same `JobPost
 - `job_cards` persistence keyed by `(job_posting_id, prompt_version)`
 - Hard-filter re-evaluation using extracted English level, work mode, and company size
 - `POST /extract/run`, `GET /jobs/{job_id}/card`, and the `extract-jobs` CLI
+
+## Module 3 capabilities
+
+- 60-item hand-labeled golden dataset with explicit nulls and human judge verdicts
+- Deterministic checks for schema validity, null-preservation, field accuracy, stack F1/Jaccard, hard filters, latency, and cost
+- Binary LLM-as-a-judge (`eval_judge/v1`) with pass/fail criteria instead of 1–5 scores
+- Human calibration: TPR on passes, TNR on failures, precision, F1, confusion matrix, and Cohen's kappa
+- Trace error analysis with a failure taxonomy and Markdown/JSON reports
+- `run-evals` CLI, `POST /evals/run`, `GET /evals/latest`, and a GitHub Actions regression gate
 
 ## Quickstart with Docker Compose
 
@@ -156,6 +172,7 @@ ruff check .
 ruff format --check .
 mypy src/job_engine tests
 pytest -q
+python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2 --dry-run
 ```
 
 ### Live board ingestion
@@ -188,6 +205,8 @@ python -m job_engine serve
 - `GET /llm/telemetry/summary`
 - `POST /extract/run` with optional `prompt_version`, `model`, and `apply_filters`
 - `GET /jobs/{job_id}/card` where `job_id` is `<source>:<external_id>`
+- `POST /evals/run` with optional `prompt_version`, `mode`, and `apply_gate`
+- `GET /evals/latest`
 
 ### LLM benchmark (Module 1 done-when criterion)
 
@@ -245,14 +264,42 @@ Live mode uses the configured provider when `OPENAI_API_KEY` or `ANTHROPIC_API_K
 python -m job_engine extract-jobs --mode live --prompt-version job_extraction/v1
 ```
 
+### Evaluations (Module 3 done-when criterion)
+
+Offline mode needs no API keys and is the CI path:
+
+```bash
+python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2 --dry-run
+python -m job_engine run-evals --mode offline --compare job_extraction/v1 job_extraction/v2 --dry-run
+python -m job_engine run-evals --mode offline --prompt-version job_extraction/degraded --dry-run
+```
+
+Sample offline run for `job_extraction/v2`:
+
+| Metric | Value |
+| --- | --- |
+| schema_validity_rate | 1.000 |
+| null_preservation_rate | 1.000 |
+| work_mode_accuracy | 1.000 |
+| english_level_accuracy | 1.000 |
+| seniority_accuracy | 1.000 |
+| salary_accuracy | 1.000 |
+| tech_stack_f1 | 1.000 |
+| judge_pass_rate | 1.000 |
+| judge TPR / TNR | 1.000 / 1.000 |
+| Cohen's kappa | 1.000 |
+| confusion matrix | 40 true passes, 20 true failures |
+
+The degraded prompt fails the gate: null-preservation falls to 0.360 and English accuracy falls to 0.083, and `run-evals` exits non-zero.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
 | --- | --- | --- |
 | #0 | Engineering foundation | Repo, Docker, CI, multi-source ingest (Greenhouse, Lever, Ashby, Get on Board, email alerts), idempotent Postgres store, deterministic hard filters |
 | #1 | How LLMs work | Instrumented LLM client recording tokens, cost, latency, and errors; telemetry API; quantitative model benchmark |
-| **#2** | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
-| #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
+| #2 | Prompts and structured outputs | Extractor from free-text posting to a validated job card; missing fields stay empty |
+| **#3** | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
 | #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
 | #5 | RAG and context engineering | Grounded CV and cover-letter generation with citations |
 | #6 | Tools and agents | Company-research agent with step/cost limits and citations |
@@ -274,9 +321,11 @@ src/job_engine/
   llm/        provider-agnostic client, pricing, benchmark
   prompts/    versioned prompt registry
   extract/    JobCard extraction, repair retries, mock responder
+  evals/      golden checks, judge, calibration, reports, and CI gate
   db/         migrations, job, telemetry, and job-card repositories
   api/        FastAPI app
-tests/        fixtures and Module 0–2 suites
+data/evals/   60-item golden job-posting dataset
+tests/        fixtures and Module 0–3 suites
 docs/adr/     architecture decisions
 ```
 
