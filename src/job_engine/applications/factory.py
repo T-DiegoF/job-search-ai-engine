@@ -11,6 +11,8 @@ from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.factory import build_provider
 from job_engine.llm.models import LLMRequest
 from job_engine.llm.providers.mock import MockLLMProvider
+from job_engine.prompts.interview import FEEDBACK_TASK, TURN_TASK
+from job_engine.voice.mock import InterviewMockResponder
 
 
 class OfflineTaskRouter:
@@ -20,12 +22,15 @@ class OfflineTaskRouter:
         self._extraction = ExtractionMockResponder()
         self._applications = ApplicationMockResponder()
         self._research = CompanyResearchMockResponder()
+        self._interview = InterviewMockResponder()
 
     def __call__(self, request: LLMRequest) -> str:
         if request.task_name == "company_research":
             return self._research(request)
         if request.task_name == "application_generation":
             return self._applications(request)
+        if request.task_name in {TURN_TASK, FEEDBACK_TASK}:
+            return self._interview(request)
         return self._extraction(request)
 
 
