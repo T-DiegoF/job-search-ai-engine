@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from job_engine.agents.factory import build_research_client
@@ -54,6 +55,11 @@ from job_engine.logging import configure_logging
 from job_engine.mcp.inspect import inspect_http, inspect_in_process, render_inspect_summary
 from job_engine.mcp.runtime import build_mcp_runtime
 from job_engine.mcp.transport import serve_stdio
+from job_engine.orchestration.daily_pipeline import default_run_id
+from job_engine.orchestration.errors import SimulatedCrash, WorkflowNotFoundError
+from job_engine.orchestration.factory import DEFAULT_STATE_DIR, build_cli_pipeline
+from job_engine.orchestration.file_runtime import DailyRuntimeSnapshot
+from job_engine.orchestration.models import CrashPlan
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.search.factory import build_embedding_provider, build_search_index
 from job_engine.search.models import RetrievalMode
@@ -63,7 +69,7 @@ from job_engine.search.service import SearchService
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-7 CLI",
+        description="Job Search AI Engine — Modules 0-8 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -348,6 +354,50 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("markdown", "json"),
         default="markdown",
         help="Summary format written to stdout",
+    )
+
+    daily = sub.add_parser("run-daily", help="Run the durable daily job-search pipeline")
+    daily.add_argument("--run-id", default=None, help="Stable run identifier for idempotent start")
+    daily.add_argument(
+        "--mode",
+        choices=("fixture", "live"),
+        default="fixture",
+        help="fixture uses local payloads; live calls public job-board APIs",
+    )
+    daily.add_argument("--top-k", type=int, default=5, help="Ranked jobs to research and draft")
+    daily.add_argument(
+        "--crash-after-node",
+        default=None,
+        help="Deterministically crash after a node such as extract_cards",
+    )
+    daily.add_argument(
+        "--crash-after-research-items",
+        type=int,
+        default=None,
+        help="Crash after N researched companies to prove per-item resume",
+    )
+    daily.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use file-backed fixture stores even if DATABASE_URL is set",
+    )
+    daily.add_argument(
+        "--state-dir",
+        default=None,
+        help="Directory for dry-run checkpoints and runtime snapshots",
+    )
+
+    resume = sub.add_parser("resume-daily", help="Resume a crashed or paused daily workflow")
+    resume.add_argument("--run-id", required=True, help="Run identifier to resume")
+    resume.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use file-backed fixture stores even if DATABASE_URL is set",
+    )
+    resume.add_argument(
+        "--state-dir",
+        default=None,
+        help="Directory for dry-run checkpoints and runtime snapshots",
     )
     return parser
 
@@ -690,6 +740,81 @@ async def run_mcp_inspect(args: argparse.Namespace) -> int:
     return 0 if "search_jobs" in tools and report.get("search_error") is False else 1
 
 
+def _state_dir(args: argparse.Namespace, settings: Settings) -> Path:
+    if args.state_dir:
+        return Path(args.state_dir)
+    return settings.daily_state_dir or DEFAULT_STATE_DIR
+
+
+async def run_daily_pipeline(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    crash_plan = CrashPlan(
+        after_node=args.crash_after_node,
+        after_research_items=args.crash_after_research_items,
+    )
+    dry_run = bool(args.dry_run or not settings.database_url)
+    state_dir = _state_dir(args, settings)
+    pipeline, ctx, client, pool = await build_cli_pipeline(
+        settings,
+        dry_run=dry_run,
+        crash_plan=crash_plan,
+        state_dir=state_dir,
+    )
+    snapshot = DailyRuntimeSnapshot(state_dir) if dry_run else None
+    try:
+        if snapshot is not None:
+            await snapshot.restore(ctx)
+        run_id = args.run_id or default_run_id()
+        state = await pipeline.start(run_id=run_id, mode=args.mode, top_k=args.top_k)
+        payload = (await pipeline.describe(state.run_id)).model_dump(mode="json")
+        print(json.dumps(payload, indent=2, default=str))
+        return 0 if state.status in {"awaiting_approval", "completed"} else 1
+    except SimulatedCrash as exc:
+        run_id = args.run_id or default_run_id()
+        try:
+            payload = (await pipeline.describe(run_id)).model_dump(mode="json")
+            print(json.dumps(payload, indent=2, default=str))
+        except WorkflowNotFoundError:
+            print(json.dumps({"error": str(exc)}, indent=2))
+        return 2
+    finally:
+        if snapshot is not None:
+            await snapshot.persist(ctx)
+        await client.aclose()
+        if pool is not None:
+            await pool.close()
+
+
+async def resume_daily_pipeline(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    dry_run = bool(args.dry_run or not settings.database_url)
+    state_dir = _state_dir(args, settings)
+    pipeline, ctx, client, pool = await build_cli_pipeline(
+        settings,
+        dry_run=dry_run,
+        state_dir=state_dir,
+    )
+    snapshot = DailyRuntimeSnapshot(state_dir) if dry_run else None
+    try:
+        if snapshot is not None:
+            await snapshot.restore(ctx)
+        state = await pipeline.resume(args.run_id)
+        payload = (await pipeline.describe(state.run_id)).model_dump(mode="json")
+        print(json.dumps(payload, indent=2, default=str))
+        return 0 if state.status in {"awaiting_approval", "completed"} else 1
+    except WorkflowNotFoundError:
+        print(json.dumps({"error": "workflow run not found", "run_id": args.run_id}, indent=2))
+        return 1
+    finally:
+        if snapshot is not None:
+            await snapshot.persist(ctx)
+        await client.aclose()
+        if pool is not None:
+            await pool.close()
+
+
 async def run_eval_faithfulness(args: argparse.Namespace) -> int:
     result = await run_faithfulness_eval()
     if args.format == "json":
@@ -729,6 +854,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_mcp_serve(args)))
     if args.command == "mcp-inspect":
         raise SystemExit(asyncio.run(run_mcp_inspect(args)))
+    if args.command == "run-daily":
+        raise SystemExit(asyncio.run(run_daily_pipeline(args)))
+    if args.command == "resume-daily":
+        raise SystemExit(asyncio.run(resume_daily_pipeline(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -780,6 +909,16 @@ def mcp_serve_main(argv: list[str] | None = None) -> None:
 def mcp_inspect_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `mcp-inspect`."""
     main(["mcp-inspect", *(argv or [])])
+
+
+def run_daily_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `run-daily`."""
+    main(["run-daily", *(argv or [])])
+
+
+def resume_daily_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `resume-daily`."""
+    main(["resume-daily", *(argv or [])])
 
 
 if __name__ == "__main__":
