@@ -1,13 +1,17 @@
 :root {
   color-scheme: light;
-  --bg: #f4f1ea;
-  --panel: #fffdf8;
-  --ink: #1d2433;
-  --muted: #5c6578;
-  --line: #d9d1c3;
+  --bg: #eef2f6;
+  --panel: #ffffff;
+  --ink: #172033;
+  --muted: #5b6578;
+  --line: #d5dbe6;
   --accent: #1f4e79;
+  --accent-soft: #e7eef6;
   --danger: #8f2d2d;
   --ok: #1f6b45;
+  --warn: #8a5a12;
+  --low: #8f2d2d;
+  --high: #1f6b45;
 }
 
 * {
@@ -22,7 +26,11 @@ body {
 }
 
 .topbar,
-.layout {
+.layout,
+.wrap,
+.tabs,
+.banner,
+.tab-panel {
   width: min(1180px, calc(100% - 2rem));
   margin: 0 auto;
 }
@@ -53,6 +61,33 @@ h3 {
 .hint,
 .empty {
   color: var(--muted);
+}
+
+.banner {
+  background: #fff4d6;
+  border: 1px solid #e2c57a;
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.tab {
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.tab.active {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
 }
 
 .layout {
@@ -103,7 +138,9 @@ h3 {
 
 .job-list button,
 .actions button,
-.decision button {
+.decision button,
+.feedback button,
+.tabs button {
   font: inherit;
   cursor: pointer;
 }
@@ -116,6 +153,8 @@ h3 {
   color: var(--ink);
   border-radius: 12px;
   padding: 0.75rem;
+  display: grid;
+  gap: 0.4rem;
 }
 
 .job-card.active {
@@ -123,11 +162,47 @@ h3 {
   box-shadow: 0 0 0 2px rgba(31, 78, 121, 0.15);
 }
 
+.badge-row,
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   margin: 0.75rem 0;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.78rem;
+  border: 1px solid var(--line);
+  background: var(--accent-soft);
+}
+
+.pill.high {
+  background: #e5f6ec;
+  color: var(--high);
+}
+
+.pill.medium {
+  background: #fff4d6;
+  color: var(--warn);
+}
+
+.pill.low {
+  background: #f8e6e6;
+  color: var(--low);
+}
+
+.pill.pass {
+  background: #e5f6ec;
+  color: var(--ok);
+}
+
+.pill.fail {
+  background: #f8e6e6;
+  color: var(--danger);
 }
 
 button {
@@ -136,6 +211,10 @@ button {
   padding: 0.55rem 0.9rem;
   background: var(--accent);
   color: white;
+}
+
+button.primary {
+  background: #0f3d2e;
 }
 
 button:disabled {
@@ -159,25 +238,38 @@ button.danger {
   padding-top: 0.6rem;
 }
 
-.citations {
+.citations,
+.citation-badge {
   color: var(--accent);
   font-size: 0.9rem;
+}
+
+.citation-badge {
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin: 0.15rem 0.25rem 0.15rem 0;
 }
 
 .citations a {
   color: var(--accent);
 }
 
-.decision {
+.decision,
+.feedback {
   display: grid;
   gap: 0.4rem;
+  margin-top: 0.75rem;
 }
 
-.decision[hidden] {
+.decision[hidden],
+.feedback[hidden],
+.tab-panel[hidden],
+.banner[hidden] {
   display: none;
 }
 
-textarea {
+textarea,
+select {
   width: 100%;
   font: inherit;
   padding: 0.6rem;

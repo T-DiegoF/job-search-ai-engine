@@ -3,27 +3,44 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Job Search Approval Dashboard</title>
+    <title>Job Search AI Engine</title>
+    <link rel="icon" href="/ui/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/ui/styles.css" />
   </head>
   <body>
     <header class="topbar">
       <div>
-        <p class="eyebrow">Modules 0–11</p>
-        <h1>Application approval</h1>
+        <p class="eyebrow">Modules 0–13 · Portfolio dashboard</p>
+        <h1>Job Search AI Engine</h1>
         <p class="lede">
-          Browse ranked jobs, research the company with cited public sources, inspect drafts,
-          and approve or reject. Nothing is sent automatically. The daily pipeline pauses here
-          until every generated application has a decision.
+          Rank fictional postings, inspect uncertainty, review cited drafts, and record human
+          feedback. Nothing is sent automatically. Load the fictional demo to try the full
+          system with zero API keys.
         </p>
       </div>
       <div class="actions">
+        <button type="button" id="load-demo" class="primary">Load Fictional Demo</button>
         <button type="button" id="prepare-jobs">Load fixture jobs</button>
         <button type="button" id="refresh-jobs">Refresh ranked jobs</button>
         <button type="button" id="start-daily">Start daily pipeline</button>
         <button type="button" id="resume-daily">Resume daily pipeline</button>
       </div>
     </header>
+
+    <p id="demo-banner" class="banner" hidden>
+      FICTIONAL DEMO DATA is loaded. Companies and postings are synthetic.
+    </p>
+    <p id="demo-status" class="status wrap"></p>
+
+    <nav class="tabs" aria-label="Dashboard sections">
+      <button type="button" class="tab active" data-tab="jobs">Ranked Jobs &amp; Triage</button>
+      <button type="button" class="tab" data-tab="review">Application Review</button>
+      <button type="button" class="tab" data-tab="research">Company Research</button>
+      <button type="button" class="tab" data-tab="interview">Multimodal &amp; Voice Interview</button>
+      <button type="button" class="tab" data-tab="security">Security Red-Team &amp; Audit</button>
+      <button type="button" class="tab" data-tab="ops">Production Ops</button>
+      <button type="button" class="tab" data-tab="finetune">Open-Model Fine-Tune Benchmark</button>
+    </nav>
 
     <section class="panel workflow-panel" aria-labelledby="workflow-heading">
       <h2 id="workflow-heading">Daily workflow</h2>
@@ -32,57 +49,29 @@
       </p>
     </section>
 
-    <section class="panel workflow-panel" aria-labelledby="ops-heading">
-      <h2 id="ops-heading">Production Ops</h2>
-      <p id="ops-status" class="status">
-        Cost per application, p95 latency, cache hit rate, eval health, and alerts appear here.
-      </p>
-      <div class="ops-grid" id="ops-summary">
-        <div><strong>Cost per application</strong><span id="ops-cost">—</span></div>
-        <div><strong>p95 latency</strong><span id="ops-latency">—</span></div>
-        <div><strong>Cache hit rate</strong><span id="ops-cache">—</span></div>
-        <div><strong>Eval health</strong><span id="ops-eval">—</span></div>
-        <div><strong>Alerts</strong><span id="ops-alerts">—</span></div>
-      </div>
-      <div class="actions">
-        <button type="button" id="refresh-ops">Refresh ops dashboard</button>
-        <button type="button" id="run-soak">Run 14-day soak</button>
-      </div>
+    <section id="panel-jobs" class="tab-panel" data-panel="jobs">
+      <main class="layout">
+        <section class="panel" aria-labelledby="jobs-heading">
+          <h2 id="jobs-heading">Ranked jobs</h2>
+          <p id="jobs-status" class="status">Load the fictional demo to rank postings.</p>
+          <ul id="job-list" class="job-list"></ul>
+        </section>
+        <section class="panel" aria-labelledby="detail-heading">
+          <h2 id="detail-heading">Fit, gaps, and uncertainty</h2>
+          <div id="job-detail" class="detail empty">Select a ranked job to inspect fit reasons.</div>
+          <div class="actions">
+            <button type="button" id="research-company" disabled>Research company</button>
+            <button type="button" id="generate-package" disabled>Draft Application</button>
+            <button type="button" id="interview-sim" disabled>Interview Sim</button>
+          </div>
+        </section>
+      </main>
     </section>
 
-    <section class="panel workflow-panel" aria-labelledby="multimodal-heading">
-      <h2 id="multimodal-heading">Multimodal ingest and voice interview</h2>
-      <p id="multimodal-status" class="status">
-        Ingest the sample PDF posting, then run a scripted voice interview with rubric feedback.
-      </p>
-      <div class="actions">
-        <button type="button" id="ingest-pdf">Ingest sample PDF</button>
-        <button type="button" id="ingest-png">Ingest sample PNG</button>
-        <button type="button" id="start-interview" disabled>Start voice interview</button>
-        <button type="button" id="finish-interview" disabled>Finish interview</button>
-      </div>
-      <div id="interview-detail" class="detail empty">
-        Interview questions, latency, cost, and structured feedback appear here.
-      </div>
-    </section>
-
-    <main class="layout">
-      <section class="panel" aria-labelledby="jobs-heading">
-        <h2 id="jobs-heading">Ranked jobs</h2>
-        <p id="jobs-status" class="status">Load fixture jobs to rank postings against the profile.</p>
-        <ul id="job-list" class="job-list"></ul>
-      </section>
-
-      <section class="panel" aria-labelledby="detail-heading">
-        <h2 id="detail-heading">Fit, gaps, and cited draft</h2>
-        <div id="job-detail" class="detail empty">Select a ranked job to inspect fit reasons.</div>
-        <div class="actions">
-          <button type="button" id="research-company" disabled>Research company</button>
-          <button type="button" id="generate-package" disabled>Generate application package</button>
-        </div>
-        <div id="research-detail" class="detail empty">
-          Research a company to see cited public facts, hiring channels, and missing information.
-        </div>
+    <section id="panel-review" class="tab-panel" data-panel="review" hidden>
+      <section class="panel workflow-panel" aria-labelledby="review-heading">
+        <h2 id="review-heading">Application Review &amp; Human Approval</h2>
+        <p class="hint">Approval records your decision only. The draft is never sent.</p>
         <div id="package-detail" class="detail empty">
           Generate a package to review CV bullets, the cover letter, the outreach email, and FAQ
           answers with citations.
@@ -94,10 +83,101 @@
             <button type="submit" data-decision="approve">Approve</button>
             <button type="submit" data-decision="reject" class="danger">Reject</button>
           </div>
-          <p class="hint">Approval records your decision only. The draft is never sent.</p>
         </form>
+        <form id="feedback-form" class="feedback" hidden>
+          <h3>Human Feedback</h3>
+          <div class="actions">
+            <button type="button" id="feedback-helpful">Helpful</button>
+            <button type="button" id="feedback-not-helpful" class="danger">Not helpful</button>
+          </div>
+          <label for="feedback-reason">Reason tag</label>
+          <select id="feedback-reason">
+            <option value="great_cv_bullets">great_cv_bullets</option>
+            <option value="wrong_english_level">wrong_english_level</option>
+            <option value="bad_stack_match">bad_stack_match</option>
+            <option value="hallucination_caught">hallucination_caught</option>
+            <option value="company_too_large">company_too_large</option>
+            <option value="other">other</option>
+          </select>
+          <label for="feedback-note">Optional note</label>
+          <textarea id="feedback-note" rows="2"></textarea>
+          <p id="feedback-status" class="status">Feedback is stored for later prompt and filter review.</p>
+        </form>
+        <div id="feedback-summary" class="detail empty">Feedback analytics appear after the first rating.</div>
       </section>
-    </main>
+    </section>
+
+    <section id="panel-research" class="tab-panel" data-panel="research" hidden>
+      <section class="panel workflow-panel" aria-labelledby="research-heading">
+        <h2 id="research-heading">Company Research</h2>
+        <div id="research-detail" class="detail empty">
+          Research a company to see cited public facts, hiring channels, and missing information.
+        </div>
+      </section>
+    </section>
+
+    <section id="panel-interview" class="tab-panel" data-panel="interview" hidden>
+      <section class="panel workflow-panel" aria-labelledby="multimodal-heading">
+        <h2 id="multimodal-heading">Multimodal ingest and voice interview</h2>
+        <p id="multimodal-status" class="status">
+          Ingest the sample PDF posting, then run a scripted voice interview with rubric feedback.
+        </p>
+        <div class="actions">
+          <button type="button" id="ingest-pdf">Ingest sample PDF</button>
+          <button type="button" id="ingest-png">Ingest sample PNG</button>
+          <button type="button" id="start-interview" disabled>Start voice interview</button>
+          <button type="button" id="finish-interview" disabled>Finish interview</button>
+        </div>
+        <div id="interview-detail" class="detail empty">
+          Interview questions, latency, cost, and structured feedback appear here.
+        </div>
+      </section>
+    </section>
+
+    <section id="panel-security" class="tab-panel" data-panel="security" hidden>
+      <section class="panel workflow-panel" aria-labelledby="security-heading">
+        <h2 id="security-heading">Security Red-Team &amp; Audit</h2>
+        <p id="security-status" class="status">Run the adversarial battery to confirm nothing is sent or leaked.</p>
+        <div class="actions">
+          <button type="button" id="run-redteam">Run red-team battery</button>
+          <button type="button" id="refresh-audit">Refresh audit log</button>
+        </div>
+        <div id="security-detail" class="detail empty">Red-team scorecard and recent audit events appear here.</div>
+      </section>
+    </section>
+
+    <section id="panel-ops" class="tab-panel" data-panel="ops" hidden>
+      <section class="panel workflow-panel" aria-labelledby="ops-heading">
+        <h2 id="ops-heading">Production Ops</h2>
+        <p id="ops-status" class="status">
+          Cost per application, p95 latency, cache hit rate, eval health, and alerts appear here.
+        </p>
+        <div class="ops-grid" id="ops-summary">
+          <div><strong>Cost per application</strong><span id="ops-cost">—</span></div>
+          <div><strong>p95 latency</strong><span id="ops-latency">—</span></div>
+          <div><strong>Cache hit rate</strong><span id="ops-cache">—</span></div>
+          <div><strong>Eval health</strong><span id="ops-eval">—</span></div>
+          <div><strong>Alerts</strong><span id="ops-alerts">—</span></div>
+        </div>
+        <div class="actions">
+          <button type="button" id="refresh-ops">Refresh ops dashboard</button>
+          <button type="button" id="run-soak">Run 14-day soak</button>
+        </div>
+      </section>
+    </section>
+
+    <section id="panel-finetune" class="tab-panel" data-panel="finetune" hidden>
+      <section class="panel workflow-panel" aria-labelledby="finetune-heading">
+        <h2 id="finetune-heading">Open-Model Fine-Tune Benchmark</h2>
+        <p id="finetune-status" class="status">
+          Compare the best prompt, the 35 KB INT8 classifier, and the hybrid cascade.
+        </p>
+        <div class="actions">
+          <button type="button" id="run-finetune">Run fine-tune benchmark</button>
+        </div>
+        <div id="finetune-detail" class="detail empty">Benchmark rows appear here.</div>
+      </section>
+    </section>
 
     <script src="/ui/app.js"></script>
   </body>

@@ -1,4 +1,4 @@
-"""Minimal approval UI assets served by FastAPI."""
+"""Portfolio dashboard assets served by FastAPI."""
 
 from pathlib import Path
 
