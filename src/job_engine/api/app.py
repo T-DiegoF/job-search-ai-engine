@@ -62,6 +62,18 @@ from job_engine.llm.telemetry import summarize_calls
 from job_engine.logging import configure_logging, get_logger
 from job_engine.mcp.runtime import runtime_from_app_state
 from job_engine.mcp.transport import handle_http_mcp
+from job_engine.orchestration.checkpointer import Checkpointer
+from job_engine.orchestration.checkpointer_memory import InMemoryCheckpointer
+from job_engine.orchestration.checkpointer_postgres import PostgresCheckpointer
+from job_engine.orchestration.daily_pipeline import DailyPipeline
+from job_engine.orchestration.errors import WorkflowConflictError, WorkflowNotFoundError
+from job_engine.orchestration.factory import pipeline_from_app_state
+from job_engine.orchestration.models import (
+    DailyWorkflowResponse,
+    DailyWorkflowResumeRequest,
+    DailyWorkflowStartRequest,
+)
+from job_engine.orchestration.queue import InMemoryTaskQueue, PostgresTaskQueue, TaskQueue
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.rag.pipeline import RagPipeline
 from job_engine.search.factory import build_embedding_provider, build_search_index
@@ -165,6 +177,8 @@ def create_app(
     application_repository: ApplicationRepository | None = None,
     experience_repository: ExperienceChunkRepository | None = None,
     research_repository: CompanyResearchRepository | None = None,
+    checkpointer: Checkpointer | None = None,
+    task_queue: TaskQueue | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn and tests."""
     settings = settings or get_settings()
@@ -181,6 +195,8 @@ def create_app(
             app.state.applications = application_repository or InMemoryApplicationRepository()
             app.state.experience = experience_repository or InMemoryExperienceChunkRepository()
             app.state.research = research_repository or InMemoryCompanyResearchRepository()
+            app.state.checkpointer = checkpointer or InMemoryCheckpointer()
+            app.state.task_queue = task_queue or InMemoryTaskQueue()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
@@ -191,6 +207,8 @@ def create_app(
             app.state.experience = experience_repository or PostgresExperienceChunkRepository(pool)
             app.state.research = research_repository or PostgresCompanyResearchRepository(pool)
             app.state.pool = pool
+            app.state.checkpointer = checkpointer or PostgresCheckpointer(pool)
+            app.state.task_queue = task_queue or PostgresTaskQueue(pool)
         else:
             app.state.repository = InMemoryJobRepository()
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
@@ -198,6 +216,8 @@ def create_app(
             app.state.applications = application_repository or InMemoryApplicationRepository()
             app.state.experience = experience_repository or InMemoryExperienceChunkRepository()
             app.state.research = research_repository or InMemoryCompanyResearchRepository()
+            app.state.checkpointer = checkpointer or InMemoryCheckpointer()
+            app.state.task_queue = task_queue or InMemoryTaskQueue()
         app.state.latest_eval = None
         app.state.embedder = build_embedding_provider(settings)
         pool_for_search = pool if settings.database_url and repository is None else None
@@ -264,12 +284,13 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.8.0",
+        version="0.9.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
             "Module 4 hybrid search, Module 5 grounded applications, "
-            "Module 6 company research, and Module 7 stateless MCP."
+            "Module 6 company research, Module 7 stateless MCP, and "
+            "Module 8 durable daily orchestration."
         ),
         lifespan=lifespan,
     )
@@ -550,6 +571,42 @@ def create_app(
         runtime = runtime_from_app_state(app.state, settings)
         return await handle_http_mcp(request, runtime, settings)
 
+    @app.post("/workflows/daily/start", response_model=DailyWorkflowResponse)
+    async def start_daily_workflow(
+        payload: DailyWorkflowStartRequest | None = None,
+    ) -> DailyWorkflowResponse:
+        request = payload or DailyWorkflowStartRequest()
+        pipeline = await _workflow_pipeline(app, settings)
+        state = await pipeline.start(
+            run_id=request.run_id,
+            mode=request.mode,
+            top_k=request.top_k,
+        )
+        return await pipeline.describe(state.run_id)
+
+    @app.get("/workflows/{run_id}", response_model=DailyWorkflowResponse)
+    async def get_workflow(run_id: str) -> DailyWorkflowResponse:
+        pipeline = await _workflow_pipeline(app, settings)
+        try:
+            return await pipeline.describe(run_id)
+        except WorkflowNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Workflow run not found") from exc
+
+    @app.post("/workflows/{run_id}/resume", response_model=DailyWorkflowResponse)
+    async def resume_workflow(
+        run_id: str,
+        payload: DailyWorkflowResumeRequest | None = None,
+    ) -> DailyWorkflowResponse:
+        request = payload or DailyWorkflowResumeRequest()
+        pipeline = await _workflow_pipeline(app, settings)
+        try:
+            state = await pipeline.resume(run_id, approvals=request.approvals or None)
+        except WorkflowNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Workflow run not found") from exc
+        except WorkflowConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return await pipeline.describe(state.run_id)
+
     @app.get("/ui", response_class=HTMLResponse)
     async def approval_ui() -> HTMLResponse:
         html = (UI_DIR / "index.html").read_text(encoding="utf-8")
@@ -564,6 +621,10 @@ def create_app(
         return FileResponse(UI_DIR / "app.js", media_type="text/javascript")
 
     return app
+
+
+async def _workflow_pipeline(app: FastAPI, settings: Settings) -> DailyPipeline:
+    return await pipeline_from_app_state(settings, app.state)
 
 
 app = create_app()

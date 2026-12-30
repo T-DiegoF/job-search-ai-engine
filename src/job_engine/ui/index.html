@@ -9,18 +9,28 @@
   <body>
     <header class="topbar">
       <div>
-        <p class="eyebrow">Modules 0–6</p>
+        <p class="eyebrow">Modules 0–8</p>
         <h1>Application approval</h1>
         <p class="lede">
           Browse ranked jobs, research the company with cited public sources, inspect drafts,
-          and approve or reject. Nothing is sent automatically.
+          and approve or reject. Nothing is sent automatically. The daily pipeline pauses here
+          until every generated application has a decision.
         </p>
       </div>
       <div class="actions">
         <button type="button" id="prepare-jobs">Load fixture jobs</button>
         <button type="button" id="refresh-jobs">Refresh ranked jobs</button>
+        <button type="button" id="start-daily">Start daily pipeline</button>
+        <button type="button" id="resume-daily">Resume daily pipeline</button>
       </div>
     </header>
+
+    <section class="panel workflow-panel" aria-labelledby="workflow-heading">
+      <h2 id="workflow-heading">Daily workflow</h2>
+      <p id="workflow-status" class="status">
+        Start the durable pipeline to ingest, rank, research, draft, and pause for approval.
+      </p>
+    </section>
 
     <main class="layout">
       <section class="panel" aria-labelledby="jobs-heading">
