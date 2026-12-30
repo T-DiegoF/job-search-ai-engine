@@ -66,6 +66,10 @@ class ApplicationService:
         )
         return await self._applications.upsert(package)
 
+    async def store(self, package: ApplicationPackage) -> ApplicationPackage:
+        """Persist a package restored from a CLI snapshot."""
+        return await self._applications.upsert(package)
+
     async def list_packages(self, *, limit: int = 50) -> list[ApplicationPackage]:
         """Return stored packages newest first."""
         return await self._applications.list_packages(limit=limit)

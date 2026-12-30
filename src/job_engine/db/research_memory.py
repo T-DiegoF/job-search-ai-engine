@@ -18,3 +18,7 @@ class InMemoryCompanyResearchRepository:
 
     async def get(self, company_name: str) -> CompanyResearchReport | None:
         return self._reports.get(normalize_company_name(company_name))
+
+    async def list_all(self) -> list[CompanyResearchReport]:
+        """Return every stored report. Used by CLI dry-run snapshots."""
+        return list(self._reports.values())

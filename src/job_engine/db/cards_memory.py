@@ -36,3 +36,7 @@ class InMemoryJobCardRepository:
         ]
         cards.sort(key=lambda card: card.extracted_at, reverse=True)
         return cards
+
+    async def list_all(self) -> list[JobCard]:
+        """Return every stored card. Used by CLI dry-run snapshots."""
+        return list(self._cards.values())
