@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "job-search-ai-engine"
-version = "0.11.0"
-description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, MCP, durable orchestration, multimodal ingest, voice interviews, and LLM security guards."
+version = "0.12.0"
+description = "End-to-end AI engineering system for multi-source job discovery, ranking, grounded applications, company research, MCP, durable orchestration, multimodal ingest, voice interviews, LLM security guards, and production observability."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Diego Tapia" }]
@@ -19,6 +19,8 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "structlog>=24.4",
     "python-dotenv>=1.0",
+    "opentelemetry-api>=1.46",
+    "opentelemetry-sdk>=1.46",
 ]
 
 [project.optional-dependencies]
@@ -47,6 +49,8 @@ resume-daily = "job_engine.cli:resume_daily_main"
 ingest-multimodal = "job_engine.cli:ingest_multimodal_main"
 simulate-interview = "job_engine.cli:simulate_interview_main"
 eval-redteam = "job_engine.cli:redteam_main"
+ops-report = "job_engine.cli:ops_report_main"
+simulate-soak = "job_engine.cli:ops_report_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

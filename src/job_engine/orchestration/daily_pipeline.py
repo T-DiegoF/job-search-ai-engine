@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import uuid4
 
 from job_engine.applications.service import ApplicationDecisionError, ApplicationNotFoundError
+from job_engine.ops.tracing import ATTR_STEP, get_tracer
 from job_engine.orchestration.context import PipelineContext
 from job_engine.orchestration.errors import (
     SimulatedCrash,
@@ -166,6 +167,14 @@ class DailyPipeline:
         )
 
     async def _drive(self, state: DailyWorkflowState) -> DailyWorkflowState:
+        tracer = get_tracer()
+        with tracer.start_span(
+            "daily.pipeline",
+            attributes={ATTR_STEP: "daily", "job_engine.run_id": state.run_id},
+        ):
+            return await self._drive_traced(state)
+
+    async def _drive_traced(self, state: DailyWorkflowState) -> DailyWorkflowState:
         await self._queue.enqueue(new_task(state.run_id, state.current_node))
         current = state
         while True:
@@ -201,7 +210,9 @@ class DailyPipeline:
         state.status = "running"
         await self._ctx.checkpointer.save_state(state)
         node_fn = self._graph.node(node)
-        return await node_fn(state)
+        tracer = get_tracer()
+        with tracer.start_span(f"daily.{node}", attributes={ATTR_STEP: node}):
+            return await node_fn(state)
 
     async def _resume_node(self, state: DailyWorkflowState) -> str:
         current = state.current_node or NODE_INGEST
