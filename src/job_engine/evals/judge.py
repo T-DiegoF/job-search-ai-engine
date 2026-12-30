@@ -75,5 +75,5 @@ def parse_judge_verdict(content: str) -> JudgeVerdict:
     try:
         payload = parse_json_object(content)
         return JudgeVerdict.model_validate(payload)
-    except (json.JSONDecodeError, ValidationError, ValueError) as exc:
+    except (ValidationError, ValueError) as exc:
         raise JudgeError(f"Judge output failed validation: {exc}") from exc

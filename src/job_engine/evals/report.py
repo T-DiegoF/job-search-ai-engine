@@ -6,6 +6,9 @@ from collections import Counter
 
 from job_engine.evals.models import EvalCompareResult, EvalRunResult, ExampleTrace
 
+_METRIC_TABLE_HEADER = "| Metric | Value |"
+_TWO_COL_RULE = "| --- | --- |"
+
 
 def failure_breakdown(traces: list[ExampleTrace]) -> dict[str, int]:
     """Count failure categories across traces."""
@@ -31,8 +34,8 @@ def render_markdown(result: EvalRunResult) -> str:
         "",
         "## Deterministic checks",
         "",
-        "| Metric | Value |",
-        "| --- | --- |",
+        _METRIC_TABLE_HEADER,
+        _TWO_COL_RULE,
         f"| schema_validity_rate | {metrics.schema_validity_rate:.3f} |",
         f"| null_preservation_rate | {metrics.null_preservation_rate:.3f} |",
         f"| work_mode_accuracy | {metrics.work_mode_accuracy:.3f} |",
@@ -51,8 +54,8 @@ def render_markdown(result: EvalRunResult) -> str:
         "Positive class is a human pass. TPR is sensitivity on passes;",
         "TNR is specificity on failures.",
         "",
-        "| Metric | Value |",
-        "| --- | --- |",
+        _METRIC_TABLE_HEADER,
+        _TWO_COL_RULE,
         f"| n | {calibration.n} |",
         f"| TPR | {calibration.tpr:.3f} |",
         f"| TNR | {calibration.tnr:.3f} |",
@@ -69,7 +72,7 @@ def render_markdown(result: EvalRunResult) -> str:
         "",
     ]
     if result.failure_breakdown:
-        lines.extend(["| Category | Count |", "| --- | --- |"])
+        lines.extend(["| Category | Count |", _TWO_COL_RULE])
         for category, count in result.failure_breakdown.items():
             lines.append(f"| {category} | {count} |")
     else:

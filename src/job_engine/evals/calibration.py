@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from job_engine.evals.models import CalibrationMetrics, ConfusionMatrix, JudgeLabel
 
 
@@ -42,8 +44,8 @@ def cohens_kappa(matrix: ConfusionMatrix) -> float:
     judge_pass = (matrix.true_pass + matrix.false_pass) / total
     judge_fail = (matrix.false_fail + matrix.true_fail) / total
     expected = human_pass * judge_pass + human_fail * judge_fail
-    if expected == 1.0:
-        return 1.0 if observed == 1.0 else 0.0
+    if math.isclose(expected, 1.0):
+        return 1.0 if math.isclose(observed, 1.0) else 0.0
     return (observed - expected) / (1.0 - expected)
 
 

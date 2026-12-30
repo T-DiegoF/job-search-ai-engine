@@ -38,7 +38,7 @@ def load_golden_dataset(path: Path | None = None) -> list[GoldenExample]:
             try:
                 payload = json.loads(line)
                 examples.append(GoldenExample.model_validate(payload))
-            except (json.JSONDecodeError, ValueError) as exc:
+            except ValueError as exc:
                 raise ValueError(f"Invalid golden example on line {line_number}") from exc
     if not examples:
         raise ValueError(f"Golden dataset is empty: {dataset_path}")

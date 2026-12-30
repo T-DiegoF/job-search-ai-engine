@@ -313,7 +313,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Job card not found")
         return JobCardResponse(card=card)
 
-    @app.post("/evals/run", response_model=EvalRunResult)
+    @app.post("/evals/run")
     async def evals_run(payload: EvalRunRequest | None = None) -> EvalRunResult:
         request = payload or EvalRunRequest()
         result = await run_evals(
@@ -327,7 +327,10 @@ def create_app(
         app.state.latest_eval = result
         return result
 
-    @app.get("/evals/latest", response_model=EvalRunResult)
+    @app.get(
+        "/evals/latest",
+        responses={404: {"description": "No eval run has been recorded yet"}},
+    )
     async def evals_latest() -> EvalRunResult:
         latest = app.state.latest_eval
         if not isinstance(latest, EvalRunResult):

@@ -15,8 +15,10 @@ from job_engine.evals.models import JudgeVerdict
 from job_engine.evals.prompts import DEGRADED_MARKER
 from job_engine.llm.models import LLMRequest
 
+_PREDICTED_CARD_MARKER = "PREDICTED_CARD:"
+
 _LABELED_FIELD = re.compile(
-    r"^(JOB_POSTING_ID|TITLE|COMPANY|LOCATION|SALARY_RAW):\s*(.*)$",
+    r"^(JOB_POSTING_ID|TITLE|COMPANY|LOCATION|SALARY_RAW):[ \t]*([^\n]*)$",
     re.MULTILINE,
 )
 _CURRENCY = r"(USD|ARS|EUR|CLP|BRL|MXN|GBP)"
@@ -25,7 +27,7 @@ _SALARY_RANGE = re.compile(
     rf"|(?:(\d+(?:\.\d+)?)\s*[-\u2013]\s*(\d+(?:\.\d+)?)\s*{_CURRENCY})",
     re.IGNORECASE,
 )
-_YEARS = re.compile(r"(\d+)\s*\+?\s*(?:years|años|anos)", re.IGNORECASE)
+_YEARS = re.compile(r"(\d+)\+?\s(?:years|años|anos)", re.IGNORECASE)
 _SIZE_RANGE = re.compile(
     r"(\d{1,6})\s*[-a]\s*(\d{1,6})\s*(?:employees|employee|empleados|people|personas)"
 )
@@ -200,18 +202,15 @@ def _english_source_text(fields: dict[str, str]) -> str:
 
 
 def _strip_negated_english(text: str) -> str:
-    cleaned = re.sub(
-        r"[^.]*\b(?:english|ingles)\b[^.]*\b(?:not required|no requerido)\b[^.]*\.?",
-        " ",
-        text,
-        flags=re.IGNORECASE,
-    )
-    return re.sub(
-        r"[^.]*\b(?:not required|no requerido)\b[^.]*\b(?:english|ingles)\b[^.]*\.?",
-        " ",
-        cleaned,
-        flags=re.IGNORECASE,
-    )
+    kept: list[str] = []
+    for sentence in re.split(r"[.\n]", text):
+        lowered = sentence.lower()
+        mentions_english = "english" in lowered or "ingles" in lowered
+        negated = "not required" in lowered or "no requerido" in lowered
+        if mentions_english and negated:
+            continue
+        kept.append(sentence)
+    return ". ".join(kept)
 
 
 def _english_level_from_text(text: str) -> str | None:
@@ -330,13 +329,12 @@ def extraction_response(request: LLMRequest) -> str:
 
 
 def _parse_predicted_card(payload: str) -> JobCardDraft | None:
-    marker = "PREDICTED_CARD:"
-    if marker not in payload:
+    if _PREDICTED_CARD_MARKER not in payload:
         return None
-    raw = payload.split(marker, 1)[1].strip()
+    raw = payload.split(_PREDICTED_CARD_MARKER, 1)[1].strip()
     try:
         return JobCardDraft.model_validate(json.loads(raw))
-    except (json.JSONDecodeError, ValueError):
+    except ValueError:
         return None
 
 
@@ -344,8 +342,8 @@ def _posting_from_judge_payload(payload: str) -> str:
     if "POSTING:" not in payload:
         return payload
     body = payload.split("POSTING:", 1)[1]
-    if "PREDICTED_CARD:" in body:
-        return body.split("PREDICTED_CARD:", 1)[0].strip()
+    if _PREDICTED_CARD_MARKER in body:
+        return body.split(_PREDICTED_CARD_MARKER, 1)[0].strip()
     return body.strip()
 
 

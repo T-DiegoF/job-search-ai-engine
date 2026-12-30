@@ -23,6 +23,34 @@ OUTPUT = ROOT / "data" / "evals" / "golden_job_postings.jsonl"
 FROZEN_NOW = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 POSTED_AT = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
 
+# Repeated labels extracted to keep SonarCloud S1192 clean.
+TITLE_SENIOR_BACKEND = "Senior Backend Engineer"
+LOC_REMOTE_LATAM = "Remote, LATAM"
+LOC_REMOTO_ARGENTINA = "Remoto, Argentina"
+LOC_BUENOS_AIRES = "Buenos Aires, Argentina"
+TITLE_DATA_ENGINEER = "Data Engineer"
+TITLE_BACKEND_ENGINEER = "Backend Engineer"
+TITLE_PLATFORM_ENGINEER = "Platform Engineer"
+TITLE_ENGINEERING_MANAGER = "Engineering Manager"
+LOC_REMOTE_ARGENTINA = "Remote, Argentina"
+LOC_REMOTE_WORLDWIDE = "Remote, Worldwide"
+TITLE_OFFICE_COORDINATOR = "Office Coordinator"
+TITLE_SUPPORT_ENGINEER = "Support Engineer"
+TITLE_PYTHON_ENGINEER = "Python Engineer"
+TITLE_SENIOR_DATA_ENGINEER = "Senior Data Engineer"
+TITLE_DESARROLLADOR_BACKEND = "Desarrollador Backend"
+TITLE_SOLUTIONS_ENGINEER = "Solutions Engineer"
+TITLE_IMPLEMENTATION_ENGINEER = "Implementation Engineer"
+TITLE_DESARROLLADOR_SENIOR = "Desarrollador Senior"
+TITLE_QA_AUTOMATION = "QA Automation Engineer"
+TITLE_TECHNICAL_WRITER = "Technical Writer"
+TITLE_FASTAPI_ENGINEER = "FastAPI Engineer"
+TITLE_LEAD_PLATFORM = "Lead Platform Engineer"
+TITLE_PRINCIPAL_ENGINEER = "Principal Engineer"
+TITLE_RESEARCH_ENGINEER = "Research Engineer"
+TITLE_DESARROLLADOR_PYTHON = "Desarrollador Python"
+
+
 NULL_CARD: dict[str, Any] = {
     "seniority": None,
     "work_mode": None,
@@ -141,9 +169,9 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-001",
         source="getonbrd",
-        title="Senior Backend Engineer",
+        title=TITLE_SENIOR_BACKEND,
         company="Andes Labs",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 4000-5500 per month",
         description=(
@@ -152,7 +180,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "4+ years of experience. Team of 80 employees. Build APIs."
         ),
         expected=card(
-            "Senior Backend Engineer",
+            TITLE_SENIOR_BACKEND,
             seniority="senior",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -172,7 +200,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="getonbrd",
         title="Desarrollador Python Semi Senior",
         company="Pampa Soft",
-        location="Remoto, Argentina",
+        location=LOC_REMOTO_ARGENTINA,
         remote_policy="remote",
         salary_raw="ARS 1800000-2200000 per month",
         description=(
@@ -201,7 +229,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="email_bumeran",
         title="Frontend React Híbrido",
         company="Sur Digital",
-        location="Buenos Aires, Argentina",
+        location=LOC_BUENOS_AIRES,
         remote_policy="hybrid",
         description=(
             "Frontend React. Modalidad híbrida en Buenos Aires, tres días de oficina. "
@@ -217,7 +245,7 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-004",
         source="email_zonajobs",
-        title="Data Engineer",
+        title=TITLE_DATA_ENGINEER,
         company="Cordoba Analytics",
         location="Córdoba, Argentina",
         remote_policy="onsite",
@@ -226,7 +254,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "No se indica nivel de idioma ni seniority. Empresa de 30 empleados."
         ),
         expected=card(
-            "Data Engineer",
+            TITLE_DATA_ENGINEER,
             work_mode="onsite",
             tech_stack_required=["Python", "SQL"],
             company_size_max_hint=30,
@@ -263,7 +291,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="getonbrd",
         title="Junior Python Developer",
         company="Lima Apps",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Junior Python Developer. Fully remote LATAM. Basic English. Python required. "
@@ -281,7 +309,7 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-007",
         source="greenhouse",
-        title="Backend Engineer",
+        title=TITLE_BACKEND_ENGINEER,
         company="Rio Payments",
         location="Remote, Brazil",
         remote_policy="remote",
@@ -291,7 +319,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python and PostgreSQL required. 3+ years of experience."
         ),
         expected=card(
-            "Backend Engineer",
+            TITLE_BACKEND_ENGINEER,
             work_mode="remote",
             remote_regions=["Brazil"],
             english_level="intermediate_b1",
@@ -306,7 +334,7 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-008",
         source="lever",
-        title="Platform Engineer",
+        title=TITLE_PLATFORM_ENGINEER,
         company="CDMX Cloud",
         location="Remote, Mexico",
         remote_policy="remote",
@@ -316,7 +344,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Kubernetes and Terraform required. Docker is a plus. Team of 90 employees."
         ),
         expected=card(
-            "Platform Engineer",
+            TITLE_PLATFORM_ENGINEER,
             work_mode="remote",
             remote_regions=["Mexico"],
             english_level="upper_intermediate_b2",
@@ -467,7 +495,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="getonbrd",
         title="Machine Learning Engineer",
         company="Latam Models",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 4500-6000 per month",
         description=(
@@ -491,16 +519,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-016",
         source="greenhouse",
-        title="Engineering Manager",
+        title=TITLE_ENGINEERING_MANAGER,
         company="Andes Platform",
-        location="Remote, Argentina",
+        location=LOC_REMOTE_ARGENTINA,
         remote_policy="remote",
         description=(
             "Engineering Manager. Fully remote Argentina. Advanced English (C1) required. "
             "Python required. 7+ years of experience. Salary not listed."
         ),
         expected=card(
-            "Engineering Manager",
+            TITLE_ENGINEERING_MANAGER,
             seniority="manager",
             work_mode="remote",
             remote_regions=["Argentina"],
@@ -533,7 +561,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="lever",
         title="Site Reliability Engineer",
         company="Patagonia Ops",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 3800-4800 per month",
         description=(
@@ -558,7 +586,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="ashby",
         title="Product Engineer",
         company="Norte UX",
-        location="Remote, Worldwide",
+        location=LOC_REMOTE_WORLDWIDE,
         remote_policy="remote",
         description=(
             "Product Engineer. Fully remote worldwide. Intermediate English (B1). "
@@ -579,7 +607,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="getonbrd",
         title="Desarrollador Java Semi Senior",
         company="Litoral Bank Tech",
-        location="Remoto, Argentina",
+        location=LOC_REMOTO_ARGENTINA,
         remote_policy="remote",
         salary_raw="ARS 2000000-2500000 per month",
         description=(
@@ -606,7 +634,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="greenhouse",
         title="Senior Python Engineer",
         company="Northwind Remote",
-        location="Remote, Worldwide",
+        location=LOC_REMOTE_WORLDWIDE,
         remote_policy="remote",
         salary_raw="USD 110000-140000 per year",
         description=(
@@ -632,7 +660,7 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-022",
         source="lever",
-        title="Backend Engineer",
+        title=TITLE_BACKEND_ENGINEER,
         company="US Only Cloud",
         location="Remote, United States",
         remote_policy="remote",
@@ -642,7 +670,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "the United States. Intermediate English. Python and AWS required."
         ),
         expected=card(
-            "Backend Engineer",
+            TITLE_BACKEND_ENGINEER,
             work_mode="remote",
             remote_regions=["United States"],
             english_level="intermediate_b1",
@@ -683,7 +711,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="greenhouse",
         title="Staff Software Engineer",
         company="Atlas Infra",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 9000-12000 per month",
         description=(
@@ -709,7 +737,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="lever",
         title="Contract Python Developer",
         company="Hourly Works",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 40-55 per hour",
         description=(
@@ -758,7 +786,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="greenhouse",
         title="API Engineer",
         company="Quiet Spec",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "API Engineer. Fully remote LATAM. Python and FastAPI required. "
@@ -776,7 +804,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="lever",
         title="Customer Engineer",
         company="Global Support",
-        location="Remote, Worldwide",
+        location=LOC_REMOTE_WORLDWIDE,
         remote_policy="remote",
         description=(
             "Customer Engineer. Fully remote worldwide. Fluent English required. "
@@ -793,9 +821,9 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-029",
         source="ashby",
-        title="Backend Engineer",
+        title=TITLE_BACKEND_ENGINEER,
         company="B2 Collective",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 3500-4200 per month",
         description=(
@@ -803,7 +831,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python and PostgreSQL required. 4+ years of experience."
         ),
         expected=card(
-            "Backend Engineer",
+            TITLE_BACKEND_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="upper_intermediate_b2",
@@ -820,7 +848,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="greenhouse",
         title="Senior Full Stack Engineer",
         company="HTML Heavy Co",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 4200-5100 per month",
         description=(
@@ -850,7 +878,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="lever",
         title="Infrastructure Engineer",
         company="Lever Style Co",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Infrastructure Engineer. Fully remote LATAM. Intermediate English. "
@@ -871,7 +899,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="ashby",
         title="Mobile Engineer",
         company="Ashby Style Co",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 3000-3800 per month",
         description=(
@@ -897,7 +925,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="greenhouse",
         title="Analytics Engineer",
         company="Metric House",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Analytics Engineer. Fully remote LATAM. Intermediate English (B1). "
@@ -917,7 +945,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="lever",
         title="Go Backend Engineer",
         company="Gopher LATAM",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 4000-5000 per month",
         description=(
@@ -942,7 +970,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="ashby",
         title="Django Developer",
         company="ORM Studio",
-        location="Remote, Argentina",
+        location=LOC_REMOTE_ARGENTINA,
         remote_policy="remote",
         description=(
             "Django Developer. Fully remote Argentina. Intermediate English (B1). "
@@ -962,7 +990,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="greenhouse",
         title="React Native Engineer",
         company="Pocket Apps",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 3200-4000 per month",
         description=(
@@ -987,7 +1015,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="lever",
         title="Security Engineer",
         company="Shield LATAM",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Security Engineer. Fully remote LATAM. Upper-intermediate English (B2). "
@@ -1004,9 +1032,9 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-038",
         source="greenhouse",
-        title="Senior Backend Engineer",
+        title=TITLE_SENIOR_BACKEND,
         company="MegaCorp",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 5000-6500 per month",
         description=(
@@ -1014,7 +1042,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python and FastAPI required. Company of 800 employees."
         ),
         expected=card(
-            "Senior Backend Engineer",
+            TITLE_SENIOR_BACKEND,
             seniority="senior",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -1032,7 +1060,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="ashby",
         title="Software Engineering Intern",
         company="Campus Labs",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Software Engineering Intern. Fully remote LATAM. Basic English. "
@@ -1055,9 +1083,9 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-040",
         source="lever",
-        title="Engineering Manager",
+        title=TITLE_ENGINEERING_MANAGER,
         company="People First",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 7000-8500 per month",
         description=(
@@ -1065,7 +1093,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python required. 8+ years of experience. Team of 150 employees."
         ),
         expected=card(
-            "Engineering Manager",
+            TITLE_ENGINEERING_MANAGER,
             seniority="manager",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -1082,16 +1110,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-041",
         source="getonbrd",
-        title="Backend Engineer",
+        title=TITLE_BACKEND_ENGINEER,
         company="Hybrid Trap SA",
-        location="Buenos Aires, Argentina",
+        location=LOC_BUENOS_AIRES,
         remote_policy="hybrid",
         description=(
             "Backend Engineer. This is not a fully remote role. Hybrid schedule in "
             "Buenos Aires with three office days. Intermediate English (B1). Python required."
         ),
         expected=card(
-            "Backend Engineer",
+            TITLE_BACKEND_ENGINEER,
             work_mode="hybrid",
             english_level="intermediate_b1",
             tech_stack_required=["Python"],
@@ -1099,7 +1127,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_work_mode",
         calibration_card=card(
-            "Backend Engineer",
+            TITLE_BACKEND_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1109,22 +1137,22 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-042",
         source="email_zonajobs",
-        title="Office Coordinator",
+        title=TITLE_OFFICE_COORDINATOR,
         company="CABA Desk",
-        location="Buenos Aires, Argentina",
+        location=LOC_BUENOS_AIRES,
         remote_policy="onsite",
         description=(
             "Office Coordinator. On-site role in Buenos Aires. Coordinate calendars "
             "and greet visitors. Language requirements are omitted."
         ),
         expected=card(
-            "Office Coordinator",
+            TITLE_OFFICE_COORDINATOR,
             work_mode="onsite",
         ),
         human_verdict="fail",
         failure_category="hallucinated_field",
         calibration_card=card(
-            "Office Coordinator",
+            TITLE_OFFICE_COORDINATOR,
             work_mode="onsite",
             seniority="mid",
             salary_min=2000,
@@ -1136,16 +1164,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-043",
         source="greenhouse",
-        title="Support Engineer",
+        title=TITLE_SUPPORT_ENGINEER,
         company="Plus English Ltd",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Support Engineer. Fully remote LATAM. English is a plus. Python required. "
             "No CEFR level is stated."
         ),
         expected=card(
-            "Support Engineer",
+            TITLE_SUPPORT_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             tech_stack_required=["Python"],
@@ -1153,7 +1181,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="hallucinated_field",
         calibration_card=card(
-            "Support Engineer",
+            TITLE_SUPPORT_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="advanced_c1_plus",
@@ -1163,9 +1191,9 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-044",
         source="lever",
-        title="Python Engineer",
+        title=TITLE_PYTHON_ENGINEER,
         company="Salary Field Co",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 3600-4100 per month",
         description=(
@@ -1173,7 +1201,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python required. Compensation is listed in the salary field only."
         ),
         expected=card(
-            "Python Engineer",
+            TITLE_PYTHON_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1186,7 +1214,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_salary",
         calibration_card=card(
-            "Python Engineer",
+            TITLE_PYTHON_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1200,16 +1228,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-045",
         source="ashby",
-        title="Data Engineer",
+        title=TITLE_DATA_ENGINEER,
         company="Inline Pay",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Data Engineer. Fully remote LATAM. Intermediate English. Python and SQL "
             "required. Salary USD 2800-3400 per month is stated only in this description."
         ),
         expected=card(
-            "Data Engineer",
+            TITLE_DATA_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1222,7 +1250,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_salary",
         calibration_card=card(
-            "Data Engineer",
+            TITLE_DATA_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1232,16 +1260,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-046",
         source="getonbrd",
-        title="Senior Data Engineer",
+        title=TITLE_SENIOR_DATA_ENGINEER,
         company="Title Seniority",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "We are hiring for the title above. Fully remote LATAM. Intermediate English. "
             "Python and Spark required. Salary not published."
         ),
         expected=card(
-            "Senior Data Engineer",
+            TITLE_SENIOR_DATA_ENGINEER,
             seniority="senior",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -1251,7 +1279,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_seniority",
         calibration_card=card(
-            "Senior Data Engineer",
+            TITLE_SENIOR_DATA_ENGINEER,
             seniority="junior",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -1262,16 +1290,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-047",
         source="greenhouse",
-        title="Platform Engineer",
+        title=TITLE_PLATFORM_ENGINEER,
         company="Location Mode",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Platform Engineer. Intermediate English (B1). Kubernetes required. "
             "Work mode is stated only in the location field."
         ),
         expected=card(
-            "Platform Engineer",
+            TITLE_PLATFORM_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1280,7 +1308,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_work_mode",
         calibration_card=card(
-            "Platform Engineer",
+            TITLE_PLATFORM_ENGINEER,
             work_mode="onsite",
             english_level="intermediate_b1",
             tech_stack_required=["Kubernetes"],
@@ -1289,7 +1317,7 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-048",
         source="getonbrd",
-        title="Desarrollador Backend",
+        title=TITLE_DESARROLLADOR_BACKEND,
         company="HTML Nested",
         location="Remoto, LATAM",
         remote_policy="remote",
@@ -1300,7 +1328,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "<p>Docker es un plus. 3+ años de experiencia.</p></div></article>"
         ),
         expected=card(
-            "Desarrollador Backend",
+            TITLE_DESARROLLADOR_BACKEND,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1315,7 +1343,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="stack_recall_drop",
         calibration_card=card(
-            "Desarrollador Backend",
+            TITLE_DESARROLLADOR_BACKEND,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1332,7 +1360,7 @@ EXAMPLES: list[dict[str, Any]] = [
         source="email_unknown",
         title="Coordinator",
         company="Sparse Posting",
-        location="Buenos Aires, Argentina",
+        location=LOC_BUENOS_AIRES,
         remote_policy="unknown",
         description="Coordinator. Help the operations team with daily tasks.",
         expected=card("Coordinator"),
@@ -1353,16 +1381,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-050",
         source="lever",
-        title="Solutions Engineer",
+        title=TITLE_SOLUTIONS_ENGINEER,
         company="C1 Trap",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Solutions Engineer. Fully remote LATAM. Advanced English (C1) is mandatory. "
             "This is not a B2 role. Python required."
         ),
         expected=card(
-            "Solutions Engineer",
+            TITLE_SOLUTIONS_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="advanced_c1_plus",
@@ -1371,7 +1399,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="missed_english_level",
         calibration_card=card(
-            "Solutions Engineer",
+            TITLE_SOLUTIONS_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="upper_intermediate_b2",
@@ -1381,16 +1409,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-051",
         source="ashby",
-        title="Implementation Engineer",
+        title=TITLE_IMPLEMENTATION_ENGINEER,
         company="B1 vs B2",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Implementation Engineer. Fully remote LATAM. Intermediate English (B1) is "
             "enough. Upper-intermediate English is not required. Python required."
         ),
         expected=card(
-            "Implementation Engineer",
+            TITLE_IMPLEMENTATION_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1399,7 +1427,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_english_level",
         calibration_card=card(
-            "Implementation Engineer",
+            TITLE_IMPLEMENTATION_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="upper_intermediate_b2",
@@ -1409,16 +1437,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-052",
         source="getonbrd",
-        title="Desarrollador Senior",
+        title=TITLE_DESARROLLADOR_SENIOR,
         company="Nivel Ingles",
-        location="Remoto, Argentina",
+        location=LOC_REMOTO_ARGENTINA,
         remote_policy="remote",
         description=(
             "Desarrollador Senior. 100% remoto Argentina. Inglés avanzado (C1) excluyente. "
             "No alcanza con inglés intermedio. Python requerido."
         ),
         expected=card(
-            "Desarrollador Senior",
+            TITLE_DESARROLLADOR_SENIOR,
             seniority="senior",
             work_mode="remote",
             remote_regions=["Argentina"],
@@ -1428,7 +1456,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="missed_english_level",
         calibration_card=card(
-            "Desarrollador Senior",
+            TITLE_DESARROLLADOR_SENIOR,
             seniority="senior",
             work_mode="remote",
             remote_regions=["Argentina"],
@@ -1438,16 +1466,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-053",
         source="greenhouse",
-        title="Backend Engineer",
+        title=TITLE_BACKEND_ENGINEER,
         company="Residency AR",
-        location="Remote, Argentina",
+        location=LOC_REMOTE_ARGENTINA,
         remote_policy="remote",
         description=(
             "Backend Engineer. Fully remote. Candidates must reside in Argentina. "
             "Intermediate English (B1). Python and Postgres required."
         ),
         expected=card(
-            "Backend Engineer",
+            TITLE_BACKEND_ENGINEER,
             work_mode="remote",
             remote_regions=["Argentina"],
             english_level="intermediate_b1",
@@ -1456,7 +1484,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="hallucinated_field",
         calibration_card=card(
-            "Backend Engineer",
+            TITLE_BACKEND_ENGINEER,
             work_mode="remote",
             remote_regions=["Argentina"],
             english_level="intermediate_b1",
@@ -1467,16 +1495,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-054",
         source="lever",
-        title="QA Automation Engineer",
+        title=TITLE_QA_AUTOMATION,
         company="Size Range Co",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "QA Automation Engineer. Fully remote LATAM. Intermediate English. "
             "Python required. Company size 50-80 employees."
         ),
         expected=card(
-            "QA Automation Engineer",
+            TITLE_QA_AUTOMATION,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1486,7 +1514,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="hallucinated_field",
         calibration_card=card(
-            "QA Automation Engineer",
+            TITLE_QA_AUTOMATION,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1501,16 +1529,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-055",
         source="ashby",
-        title="Technical Writer",
+        title=TITLE_TECHNICAL_WRITER,
         company="Placeholder Watch",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Technical Writer. Fully remote LATAM. Intermediate English (B1). "
             "Salary: N/A. Seniority: Not specified. Python is a plus."
         ),
         expected=card(
-            "Technical Writer",
+            TITLE_TECHNICAL_WRITER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1519,7 +1547,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="hallucinated_field",
         calibration_card=card(
-            "Technical Writer",
+            TITLE_TECHNICAL_WRITER,
             seniority="mid",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -1534,9 +1562,9 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-056",
         source="greenhouse",
-        title="FastAPI Engineer",
+        title=TITLE_FASTAPI_ENGINEER,
         company="Plus Docker",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         salary_raw="USD 3900-4600 per month",
         description=(
@@ -1544,7 +1572,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python and FastAPI required. Docker is a plus."
         ),
         expected=card(
-            "FastAPI Engineer",
+            TITLE_FASTAPI_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1558,7 +1586,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="stack_recall_drop",
         calibration_card=card(
-            "FastAPI Engineer",
+            TITLE_FASTAPI_ENGINEER,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1572,16 +1600,16 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-057",
         source="lever",
-        title="Lead Platform Engineer",
+        title=TITLE_LEAD_PLATFORM,
         company="Lead vs Senior",
-        location="Remote, LATAM",
+        location=LOC_REMOTE_LATAM,
         remote_policy="remote",
         description=(
             "Lead Platform Engineer. Fully remote LATAM. Intermediate English (B1). "
             "Kubernetes required. This is a lead role, not a senior IC title."
         ),
         expected=card(
-            "Lead Platform Engineer",
+            TITLE_LEAD_PLATFORM,
             seniority="lead",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -1591,7 +1619,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_seniority",
         calibration_card=card(
-            "Lead Platform Engineer",
+            TITLE_LEAD_PLATFORM,
             seniority="senior",
             work_mode="remote",
             remote_regions=["LATAM"],
@@ -1602,9 +1630,9 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-058",
         source="ashby",
-        title="Principal Engineer",
+        title=TITLE_PRINCIPAL_ENGINEER,
         company="Principal Track",
-        location="Remote, Worldwide",
+        location=LOC_REMOTE_WORLDWIDE,
         remote_policy="remote",
         salary_raw="USD 150000-180000 per year",
         description=(
@@ -1612,7 +1640,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python and Go required. 10+ years of experience."
         ),
         expected=card(
-            "Principal Engineer",
+            TITLE_PRINCIPAL_ENGINEER,
             seniority="principal",
             work_mode="remote",
             remote_regions=["Worldwide"],
@@ -1627,7 +1655,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="wrong_seniority",
         calibration_card=card(
-            "Principal Engineer",
+            TITLE_PRINCIPAL_ENGINEER,
             seniority="staff",
             work_mode="remote",
             remote_regions=["Worldwide"],
@@ -1643,7 +1671,7 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-059",
         source="email_linkedin",
-        title="Research Engineer",
+        title=TITLE_RESEARCH_ENGINEER,
         company="Mode Unknown",
         location=None,
         remote_policy="unknown",
@@ -1652,14 +1680,14 @@ EXAMPLES: list[dict[str, Any]] = [
             "Workplace mode is not stated."
         ),
         expected=card(
-            "Research Engineer",
+            TITLE_RESEARCH_ENGINEER,
             english_level="intermediate_b1",
             tech_stack_required=["Python", "PyTorch"],
         ),
         human_verdict="fail",
         failure_category="wrong_work_mode",
         calibration_card=card(
-            "Research Engineer",
+            TITLE_RESEARCH_ENGINEER,
             work_mode="remote",
             remote_regions=["Worldwide"],
             english_level="intermediate_b1",
@@ -1669,7 +1697,7 @@ EXAMPLES: list[dict[str, Any]] = [
     example(
         "gold-060",
         source="getonbrd",
-        title="Desarrollador Python",
+        title=TITLE_DESARROLLADOR_PYTHON,
         company="Salario Ausente",
         location="Remoto, LATAM",
         remote_policy="remote",
@@ -1678,7 +1706,7 @@ EXAMPLES: list[dict[str, Any]] = [
             "Python y Django requeridos. El aviso no publica salario ni seniority."
         ),
         expected=card(
-            "Desarrollador Python",
+            TITLE_DESARROLLADOR_PYTHON,
             work_mode="remote",
             remote_regions=["LATAM"],
             english_level="intermediate_b1",
@@ -1687,7 +1715,7 @@ EXAMPLES: list[dict[str, Any]] = [
         human_verdict="fail",
         failure_category="hallucinated_field",
         calibration_card=card(
-            "Desarrollador Python",
+            TITLE_DESARROLLADOR_PYTHON,
             seniority="senior",
             work_mode="remote",
             remote_regions=["LATAM"],

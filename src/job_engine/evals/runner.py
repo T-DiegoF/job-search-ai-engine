@@ -8,7 +8,7 @@ from pathlib import Path
 from job_engine.config import Settings, get_settings
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
-from job_engine.domain.job_card import make_job_posting_id
+from job_engine.domain.job_card import JobCard, make_job_posting_id
 from job_engine.domain.models import CandidateFilterProfile
 from job_engine.evals.calibration import calibration_metrics
 from job_engine.evals.checks import aggregate_checks, check_card
@@ -24,6 +24,7 @@ from job_engine.evals.models import (
     GoldenExample,
     JudgeLabel,
     JudgeVerdict,
+    MetricSnapshot,
 )
 from job_engine.evals.prompts import JUDGE_PROMPT_ID, eval_prompt_registry
 from job_engine.evals.report import failure_breakdown
@@ -75,77 +76,20 @@ async def run_evals(
     )
     judge = LLMJudge(client, model=model_name)
     filter_engine = HardFilterEngine(CandidateFilterProfile())
-    checks: list[FieldCheckResult] = []
-    traces: list[ExampleTrace] = []
-    judge_passes = 0
     try:
-        for example in examples:
-            posting_id = make_job_posting_id(example.posting.source, example.posting.external_id)
-            predicted = None
-            extraction_error = None
-            try:
-                extracted = await extractor.extract(
-                    example.posting,
-                    prompt_version=prompt_version,
-                    model=model_name,
-                )
-                predicted = extracted.card
-            except (StructuredExtractionError, KeyError) as exc:
-                extraction_error = str(exc)
-            check = check_card(
-                example,
-                predicted,
-                filter_engine=filter_engine,
-                schema_valid=predicted is not None,
-            )
-            verdict: JudgeVerdict | None = None
-            categories = list(check.failure_categories)
-            if predicted is not None:
-                try:
-                    verdict = await judge.evaluate(
-                        example.posting,
-                        predicted,
-                        posting_id=posting_id,
-                    )
-                except JudgeError as exc:
-                    verdict = JudgeVerdict(
-                        verdict="fail",
-                        rationale=str(exc),
-                        failure_category="schema_error",
-                    )
-                if verdict.verdict == "pass":
-                    judge_passes += 1
-                else:
-                    categories.append(verdict.failure_category or "judge_fail")
-            else:
-                categories.append("schema_error")
-            checks.append(check)
-            traces.append(
-                ExampleTrace(
-                    example_id=example.id,
-                    predicted_card=predicted.model_dump(mode="json") if predicted else None,
-                    schema_valid=check.schema_valid,
-                    judge_verdict=verdict,
-                    failure_categories=sorted(set(categories)),
-                    extraction_error=extraction_error,
-                )
-            )
+        checks, traces, judge_passes = await _score_examples(
+            examples,
+            extractor=extractor,
+            judge=judge,
+            filter_engine=filter_engine,
+            prompt_version=prompt_version,
+            model_name=model_name,
+        )
         calibration = await _calibrate(judge, examples)
-        extraction_calls = await ledger.list_calls(
-            TelemetryListFilters(task_name="job_extraction", limit=500)
-        )
-        judge_calls = await ledger.list_calls(
-            TelemetryListFilters(task_name="eval_judge", limit=500)
-        )
-        all_calls = extraction_calls + judge_calls
-        total_cost, p95 = _cost_and_latency(all_calls)
-        metrics = aggregate_checks(
+        metrics = await _metrics_from_ledger(
+            ledger,
             checks,
             judge_passes=judge_passes,
-            p95_latency_ms=p95,
-            total_cost_usd=total_cost,
-            extraction_calls=len(extraction_calls),
-            judge_calls=len(judge_calls),
         )
         gate_failures = evaluate_gate(metrics, calibration, thresholds or default_thresholds())
         if not apply_gate:
@@ -164,6 +108,123 @@ async def run_evals(
         )
     finally:
         await client.aclose()
+
+
+async def _score_examples(
+    examples: list[GoldenExample],
+    *,
+    extractor: JobCardExtractor,
+    judge: LLMJudge,
+    filter_engine: HardFilterEngine,
+    prompt_version: str,
+    model_name: str,
+) -> tuple[list[FieldCheckResult], list[ExampleTrace], int]:
+    checks: list[FieldCheckResult] = []
+    traces: list[ExampleTrace] = []
+    judge_passes = 0
+    for example in examples:
+        check, trace, passed = await _score_one(
+            example,
+            extractor=extractor,
+            judge=judge,
+            filter_engine=filter_engine,
+            prompt_version=prompt_version,
+            model_name=model_name,
+        )
+        checks.append(check)
+        traces.append(trace)
+        judge_passes += passed
+    return checks, traces, judge_passes
+
+
+async def _score_one(
+    example: GoldenExample,
+    *,
+    extractor: JobCardExtractor,
+    judge: LLMJudge,
+    filter_engine: HardFilterEngine,
+    prompt_version: str,
+    model_name: str,
+) -> tuple[FieldCheckResult, ExampleTrace, int]:
+    posting_id = make_job_posting_id(example.posting.source, example.posting.external_id)
+    predicted = None
+    extraction_error = None
+    try:
+        extracted = await extractor.extract(
+            example.posting,
+            prompt_version=prompt_version,
+            model=model_name,
+        )
+        predicted = extracted.card
+    except (StructuredExtractionError, KeyError) as exc:
+        extraction_error = str(exc)
+    check = check_card(
+        example,
+        predicted,
+        filter_engine=filter_engine,
+        schema_valid=predicted is not None,
+    )
+    verdict: JudgeVerdict | None = None
+    categories = list(check.failure_categories)
+    judge_passed = 0
+    if predicted is None:
+        categories.append("schema_error")
+    else:
+        verdict = await _judge_prediction(judge, example, predicted, posting_id)
+        if verdict.verdict == "pass":
+            judge_passed = 1
+        else:
+            categories.append(verdict.failure_category or "judge_fail")
+    trace = ExampleTrace(
+        example_id=example.id,
+        predicted_card=predicted.model_dump(mode="json") if predicted else None,
+        schema_valid=check.schema_valid,
+        judge_verdict=verdict,
+        failure_categories=sorted(set(categories)),
+        extraction_error=extraction_error,
+    )
+    return check, trace, judge_passed
+
+
+async def _judge_prediction(
+    judge: LLMJudge,
+    example: GoldenExample,
+    predicted: JobCard,
+    posting_id: str,
+) -> JudgeVerdict:
+    try:
+        return await judge.evaluate(
+            example.posting,
+            predicted,
+            posting_id=posting_id,
+        )
+    except JudgeError as exc:
+        return JudgeVerdict(
+            verdict="fail",
+            rationale=str(exc),
+            failure_category="schema_error",
+        )
+
+
+async def _metrics_from_ledger(
+    ledger: TelemetryRepository,
+    checks: list[FieldCheckResult],
+    *,
+    judge_passes: int,
+) -> MetricSnapshot:
+    extraction_calls = await ledger.list_calls(
+        TelemetryListFilters(task_name="job_extraction", limit=500)
+    )
+    judge_calls = await ledger.list_calls(TelemetryListFilters(task_name="eval_judge", limit=500))
+    total_cost, p95 = _cost_and_latency(extraction_calls + judge_calls)
+    return aggregate_checks(
+        checks,
+        judge_passes=judge_passes,
+        p95_latency_ms=p95,
+        total_cost_usd=total_cost,
+        extraction_calls=len(extraction_calls),
+        judge_calls=len(judge_calls),
+    )
 
 
 async def _calibrate(judge: LLMJudge, examples: list[GoldenExample]) -> CalibrationMetrics:
