@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "job-search-ai-engine"
-version = "0.5.0"
-description = "End-to-end AI engineering system for multi-source job discovery, deterministic filtering, and later LLM-powered ranking."
+version = "0.6.0"
+description = "End-to-end AI engineering system for multi-source job discovery, ranking, and grounded application drafting."
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Diego Tapia" }]
@@ -37,12 +37,13 @@ extract-jobs = "job_engine.cli:extract_main"
 run-evals = "job_engine.cli:evals_main"
 rank-jobs = "job_engine.cli:rank_main"
 eval-retrieval = "job_engine.cli:retrieval_main"
+eval-faithfulness = "job_engine.cli:faithfulness_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-job_engine = ["py.typed", "db/migrations/*.sql"]
+job_engine = ["py.typed", "db/migrations/*.sql", "ui/*.html", "ui/*.css", "ui/*.js"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

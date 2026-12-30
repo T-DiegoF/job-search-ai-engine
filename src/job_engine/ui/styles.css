@@ -1,0 +1,165 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f1ea;
+  --panel: #fffdf8;
+  --ink: #1d2433;
+  --muted: #5c6578;
+  --line: #d9d1c3;
+  --accent: #1f4e79;
+  --danger: #8f2d2d;
+  --ok: #1f6b45;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.topbar,
+.layout {
+  width: min(1180px, calc(100% - 2rem));
+  margin: 0 auto;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.5rem 0 1rem;
+}
+
+.eyebrow {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0.2rem 0 0.6rem;
+}
+
+.lede,
+.status,
+.hint,
+.empty {
+  color: var(--muted);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
+  gap: 1rem;
+  padding-bottom: 2rem;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 1rem;
+}
+
+.job-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.job-list button,
+.actions button,
+.decision button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.job-card {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 0.75rem;
+}
+
+.job-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(31, 78, 121, 0.15);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.55rem 0.9rem;
+  background: var(--accent);
+  color: white;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.danger {
+  background: var(--danger);
+}
+
+.detail {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.cited-line,
+.chunk {
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+}
+
+.citations {
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+
+.decision {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.decision[hidden] {
+  display: none;
+}
+
+textarea {
+  width: 100%;
+  font: inherit;
+  padding: 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+@media (max-width: 860px) {
+  .topbar,
+  .layout {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}
