@@ -1,4 +1,4 @@
-"""FastAPI service for health, jobs, ingestion, LLM telemetry, extraction, evals, and search."""
+"""FastAPI service for ingestion, extraction, evals, search, and applications."""
 
 from __future__ import annotations
 
@@ -7,12 +7,33 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from job_engine.applications.errors import ApplicationGenerationError
+from job_engine.applications.factory import build_generation_client
+from job_engine.applications.generator import ApplicationPackageGenerator
+from job_engine.applications.models import (
+    ApplicationDecisionRequest,
+    ApplicationListResponse,
+    ApplicationPackage,
+)
+from job_engine.applications.service import (
+    ApplicationDecisionError,
+    ApplicationNotFoundError,
+    ApplicationService,
+    JobNotFoundError,
+)
 from job_engine.config import Settings, get_settings
+from job_engine.db.applications import ApplicationRepository
+from job_engine.db.applications_memory import InMemoryApplicationRepository
+from job_engine.db.applications_postgres import PostgresApplicationRepository
 from job_engine.db.cards import JobCardRepository
 from job_engine.db.cards_memory import InMemoryJobCardRepository
 from job_engine.db.cards_postgres import PostgresJobCardRepository
+from job_engine.db.experience import ExperienceChunkRepository
+from job_engine.db.experience_memory import InMemoryExperienceChunkRepository
+from job_engine.db.experience_postgres import PostgresExperienceChunkRepository
 from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.migrate import apply_migrations
 from job_engine.db.postgres import PostgresJobRepository, create_pool
@@ -24,7 +45,6 @@ from job_engine.domain.job_card import JobCard
 from job_engine.domain.models import IngestReport, JobPosting
 from job_engine.evals.models import EvalRunResult
 from job_engine.evals.runner import DEFAULT_EVAL_PROMPT_ID, run_evals
-from job_engine.extract.factory import build_extraction_client
 from job_engine.extract.pipeline import JobCardExtractor
 from job_engine.extract.service import ExtractionService, ExtractRunReport
 from job_engine.filters.engine import HardFilterEngine, default_profile
@@ -35,6 +55,7 @@ from job_engine.llm.models import LLMCallRecord, TelemetryListFilters, Telemetry
 from job_engine.llm.telemetry import summarize_calls
 from job_engine.logging import configure_logging, get_logger
 from job_engine.prompts.registry import default_prompt_registry
+from job_engine.rag.pipeline import RagPipeline
 from job_engine.search.factory import build_embedding_provider, build_search_index
 from job_engine.search.models import (
     DuplicateSearchResponse,
@@ -42,6 +63,7 @@ from job_engine.search.models import (
     RetrievalMode,
 )
 from job_engine.search.service import SearchService
+from job_engine.ui import UI_DIR
 
 logger = get_logger(__name__)
 
@@ -123,6 +145,8 @@ def create_app(
     card_repository: JobCardRepository | None = None,
     llm_client: InstrumentedLLMClient | None = None,
     search_service: SearchService | None = None,
+    application_repository: ApplicationRepository | None = None,
+    experience_repository: ExperienceChunkRepository | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn and tests."""
     settings = settings or get_settings()
@@ -136,17 +160,23 @@ def create_app(
             app.state.repository = repository
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
             app.state.cards = card_repository or InMemoryJobCardRepository()
+            app.state.applications = application_repository or InMemoryApplicationRepository()
+            app.state.experience = experience_repository or InMemoryExperienceChunkRepository()
         elif settings.database_url:
             pool = await create_pool(settings.database_url)
             await apply_migrations(pool)
             app.state.repository = PostgresJobRepository(pool)
             app.state.telemetry = telemetry_repository or PostgresTelemetryRepository(pool)
             app.state.cards = card_repository or PostgresJobCardRepository(pool)
+            app.state.applications = application_repository or PostgresApplicationRepository(pool)
+            app.state.experience = experience_repository or PostgresExperienceChunkRepository(pool)
             app.state.pool = pool
         else:
             app.state.repository = InMemoryJobRepository()
             app.state.telemetry = telemetry_repository or InMemoryTelemetryRepository()
             app.state.cards = card_repository or InMemoryJobCardRepository()
+            app.state.applications = application_repository or InMemoryApplicationRepository()
+            app.state.experience = experience_repository or InMemoryExperienceChunkRepository()
         app.state.latest_eval = None
         app.state.embedder = build_embedding_provider(settings)
         pool_for_search = pool if settings.database_url and repository is None else None
@@ -162,12 +192,39 @@ def create_app(
             extract_mode = (
                 "fixture" if settings.llm_provider in {"mock", "offline"} else settings.llm_provider
             )
-            app.state.llm_client = build_extraction_client(
+            app.state.llm_client = build_generation_client(
                 settings,
                 app.state.telemetry,
                 mode=extract_mode,
             )
             owned_client = True
+        rag = RagPipeline(
+            app.state.embedder,
+            budget_tokens=settings.context_budget_tokens,
+        )
+        chunks = await rag.prepare()
+        await app.state.experience.replace_all(chunks, rag.embeddings_in_chunk_order())
+        extractor = JobCardExtractor(
+            app.state.llm_client,
+            default_prompt_registry(),
+            default_model=settings.llm_default_model,
+            max_repair_retries=settings.extraction_max_repair_retries,
+        )
+        generator = ApplicationPackageGenerator(
+            app.state.llm_client,
+            default_prompt_registry(),
+            rag.knowledge_base,
+            default_model=settings.llm_default_model,
+        )
+        app.state.rag = rag
+        app.state.applications_service = ApplicationService(
+            app.state.repository,
+            app.state.cards,
+            app.state.applications,
+            rag,
+            generator,
+            extractor,
+        )
         app.state.settings = settings
         logger.info("api_started", storage="postgres" if settings.database_url else "memory")
         try:
@@ -181,11 +238,11 @@ def create_app(
 
     app = FastAPI(
         title="Job Search AI Engine",
-        version="0.5.0",
+        version="0.6.0",
         description=(
             "Module 0 ingestion and hard filters, Module 1 LLM telemetry, "
             "Module 2 structured job-card extraction, Module 3 evaluations, "
-            "and Module 4 hybrid search."
+            "Module 4 hybrid search, and Module 5 grounded applications."
         ),
         lifespan=lifespan,
     )
@@ -387,6 +444,66 @@ def create_app(
         service: SearchService = app.state.search
         groups = await service.duplicate_groups()
         return DuplicateSearchResponse(total_groups=len(groups), groups=groups)
+
+    @app.post("/applications/generate/{job_id}", response_model=ApplicationPackage)
+    async def generate_application(job_id: str) -> ApplicationPackage:
+        service: ApplicationService = app.state.applications_service
+        try:
+            return await service.generate_for_job(
+                job_id,
+                model=settings.llm_default_model,
+                budget_tokens=settings.context_budget_tokens,
+            )
+        except JobNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Job posting not found") from exc
+        except ApplicationGenerationError as exc:
+            raise HTTPException(status_code=422, detail=exc.last_errors or str(exc)) from exc
+
+    @app.get("/applications", response_model=ApplicationListResponse)
+    async def list_applications(
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> ApplicationListResponse:
+        service: ApplicationService = app.state.applications_service
+        packages = await service.list_packages(limit=limit)
+        return ApplicationListResponse(total_returned=len(packages), applications=packages)
+
+    @app.get("/applications/{application_id}", response_model=ApplicationPackage)
+    async def get_application(application_id: str) -> ApplicationPackage:
+        service: ApplicationService = app.state.applications_service
+        try:
+            return await service.get_package(application_id)
+        except ApplicationNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Application package not found") from exc
+
+    @app.post("/applications/{application_id}/decision", response_model=ApplicationPackage)
+    async def decide_application(
+        application_id: str,
+        payload: ApplicationDecisionRequest,
+    ) -> ApplicationPackage:
+        service: ApplicationService = app.state.applications_service
+        try:
+            return await service.decide(
+                application_id,
+                decision=payload.decision,
+                note=payload.note,
+            )
+        except ApplicationNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Application package not found") from exc
+        except ApplicationDecisionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.get("/ui", response_class=HTMLResponse)
+    async def approval_ui() -> HTMLResponse:
+        html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(content=html)
+
+    @app.get("/ui/styles.css")
+    async def approval_ui_styles() -> FileResponse:
+        return FileResponse(UI_DIR / "styles.css", media_type="text/css")
+
+    @app.get("/ui/app.js")
+    async def approval_ui_script() -> FileResponse:
+        return FileResponse(UI_DIR / "app.js", media_type="text/javascript")
 
     return app
 

@@ -1,4 +1,4 @@
-"""CLI entrypoint for ingestion, extraction, evals, search, the API server, and benchmarks."""
+"""CLI entrypoint for ingestion, extraction, evals, search, applications, and the API server."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from job_engine.db.repository import JobListFilters, JobRepository
 from job_engine.db.telemetry import TelemetryRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.db.telemetry_postgres import PostgresTelemetryRepository
+from job_engine.evals.faithfulness_report import render_faithfulness_markdown
+from job_engine.evals.faithfulness_runner import run_faithfulness_eval
 from job_engine.evals.report import render_compare_markdown
 from job_engine.evals.report import render_markdown as render_eval_markdown
 from job_engine.evals.retrieval import run_retrieval_eval
@@ -51,7 +53,7 @@ from job_engine.search.service import SearchService
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-4 CLI",
+        description="Job Search AI Engine — Modules 0-5 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -240,6 +242,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-gate",
         action="store_true",
         help="Print the report without failing when hybrid does not beat keyword",
+    )
+
+    faithfulness = sub.add_parser(
+        "eval-faithfulness",
+        help="Verify grounded application packages and catch fabricated claims",
+    )
+    faithfulness.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Report format written to stdout",
+    )
+    faithfulness.add_argument(
+        "--no-gate",
+        action="store_true",
+        help="Print the report without failing on unsupported claims",
     )
     return parser
 
@@ -508,6 +526,17 @@ async def run_eval_retrieval(args: argparse.Namespace) -> int:
     return 1
 
 
+async def run_eval_faithfulness(args: argparse.Namespace) -> int:
+    result = await run_faithfulness_eval()
+    if args.format == "json":
+        print(json.dumps(result.model_dump(mode="json"), indent=2, default=str))
+    else:
+        print(render_faithfulness_markdown(result))
+    if args.no_gate:
+        return 0
+    return 0 if result.gate_passed else 1
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -526,6 +555,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_rank_jobs(args)))
     if args.command == "eval-retrieval":
         raise SystemExit(asyncio.run(run_eval_retrieval(args)))
+    if args.command == "eval-faithfulness":
+        raise SystemExit(asyncio.run(run_eval_faithfulness(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -552,6 +583,11 @@ def rank_main(argv: list[str] | None = None) -> None:
 def retrieval_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `eval-retrieval`."""
     main(["eval-retrieval", *(argv or [])])
+
+
+def faithfulness_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `eval-faithfulness`."""
+    main(["eval-faithfulness", *(argv or [])])
 
 
 if __name__ == "__main__":
