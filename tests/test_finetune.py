@@ -62,9 +62,9 @@ def test_classifier_trains_quantizes_and_round_trips(tmp_path: Path) -> None:
     assert report.int8_size_kb < report.float32_size_kb
     assert math.isclose(report.prediction_agreement, 1.0, abs_tol=0.15)
     assert report.int8_accuracy + 1e-12 >= report.float32_accuracy - 0.15
-    float_path = classifier.save(tmp_path, quantized=False)
+    float_path = classifier.save(tmp_path, quantized=False, base_dir=tmp_path)
     classifier.enable_int8()
-    int8_path = classifier.save(tmp_path, quantized=True)
+    int8_path = classifier.save(tmp_path, quantized=True, base_dir=tmp_path)
     loaded_float = JobTriageClassifier.load(float_path)
     loaded_int8 = JobTriageClassifier.load(int8_path)
     sample = bundle.compact["test"][0].text
@@ -84,7 +84,7 @@ def test_classifier_trains_quantizes_and_round_trips(tmp_path: Path) -> None:
 def test_output_dir_rejects_path_escape(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         resolve_output_dir("/etc")
-    resolved = resolve_output_dir(tmp_path)
+    resolved = resolve_output_dir(tmp_path, base_dir=tmp_path)
     assert resolved.is_relative_to(tmp_path.resolve())
 
 
@@ -252,13 +252,22 @@ def test_finetune_api_classify_and_benchmark(api_client: TestClient) -> None:
     assert payload["dataset"]["leakage_count"] == 0
 
 
-def test_finetune_cli_commands(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+def test_finetune_cli_commands(capsys: pytest.CaptureFixture[str]) -> None:
+    output_dir = Path.cwd() / ".job_engine" / "finetune-cli-test"
     with pytest.raises(SystemExit) as prepared:
-        main(["prepare-finetune-data", "--output-dir", str(tmp_path), "--format", "json"])
+        main(
+            [
+                "prepare-finetune-data",
+                "--output-dir",
+                str(output_dir),
+                "--format",
+                "json",
+            ]
+        )
     assert prepared.value.code == 0
     stats = json.loads(capsys.readouterr().out)
     assert stats["leakage_count"] == 0
-    assert (tmp_path / "train.sft.jsonl").is_file()
+    assert (output_dir / "train.sft.jsonl").is_file()
     with pytest.raises(SystemExit) as evaluated:
         main(["eval-finetune", "--format", "markdown"])
     captured = capsys.readouterr()

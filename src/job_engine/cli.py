@@ -1181,7 +1181,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command in {"ops-report", "simulate-soak"}:
         raise SystemExit(asyncio.run(run_ops_report(args)))
     if args.command == "prepare-finetune-data":
-        raise SystemExit(asyncio.run(run_prepare_finetune_data(args)))
+        raise SystemExit(run_prepare_finetune_data(args))
     if args.command == "eval-finetune":
         raise SystemExit(asyncio.run(run_eval_finetune(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
@@ -1277,7 +1277,7 @@ def eval_finetune_main(argv: list[str] | None = None) -> None:
     main(["eval-finetune", *(argv or [])])
 
 
-async def run_prepare_finetune_data(args: argparse.Namespace) -> int:
+def run_prepare_finetune_data(args: argparse.Namespace) -> int:
     """Export stratified distillation splits and print quality stats."""
     bundle = prepare_finetune_dataset()
     export_finetune_dataset(bundle, args.output_dir)

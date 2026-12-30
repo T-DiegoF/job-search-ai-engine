@@ -123,10 +123,16 @@ class JobTriageClassifier:
         self._refresh_int8()
         self.quantized = True
 
-    def save(self, output_dir: Path | str, *, quantized: bool = False) -> Path:
+    def save(
+        self,
+        output_dir: Path | str,
+        *,
+        quantized: bool = False,
+        base_dir: Path | str | None = None,
+    ) -> Path:
         """Write a confined JSON artifact and return its path."""
         self._require_trained()
-        directory = resolve_output_dir(output_dir)
+        directory = resolve_output_dir(output_dir, base_dir=base_dir)
         directory.mkdir(parents=True, exist_ok=True)
         filename = INT8_ARTIFACT_FILENAME if quantized else ARTIFACT_FILENAME
         path = confined_artifact(directory, filename)

@@ -67,9 +67,11 @@ def prepare_finetune_dataset(
 def export_finetune_dataset(
     bundle: DatasetBundle,
     output_dir: Path | str | None = None,
+    *,
+    base_dir: Path | str | None = None,
 ) -> Path:
     """Write compact JSONL, SFT JSONL, and quality stats under a confined directory."""
-    target = resolve_output_dir(output_dir)
+    target = resolve_output_dir(output_dir, base_dir=base_dir)
     target.mkdir(parents=True, exist_ok=True)
     for split in SPLIT_ORDER:
         compact_path = confined_artifact(target, f"{split}{COMPACT_SUFFIX}")
@@ -143,9 +145,6 @@ def _split_group(group: list[CompactRecord]) -> list[CompactRecord]:
         return []
     n_test = max(1, round(size * TEST_FRACTION)) if size >= 3 else 0
     n_val = max(1, round(size * VAL_FRACTION)) if size >= 3 else 0
-    if n_test + n_val >= size:
-        n_test = 1 if size >= 2 else 0
-        n_val = 1 if size >= 3 else 0
     n_train = size - n_test - n_val
     train = [row.model_copy(update={"split": "train"}) for row in group[:n_train]]
     val = [row.model_copy(update={"split": "val"}) for row in group[n_train : n_train + n_val]]

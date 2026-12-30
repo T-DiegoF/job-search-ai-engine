@@ -10,19 +10,23 @@ ARTIFACT_FILENAME = "job_triage_classifier.json"
 INT8_ARTIFACT_FILENAME = "job_triage_classifier.int8.json"
 
 
-def resolve_output_dir(path: Path | str | None = None) -> Path:
-    """Resolve a dataset or artifact directory and reject unsafe raw values."""
+def resolve_output_dir(
+    path: Path | str | None = None,
+    *,
+    base_dir: Path | str | None = None,
+) -> Path:
+    """Resolve a dataset or artifact directory under the configured base directory."""
     raw = str(path if path is not None else DEFAULT_OUTPUT_RELATIVE).strip()
     if not raw:
         raise ValueError("output directory must not be empty")
     if any(marker in raw for marker in _UNSAFE_MARKERS):
         raise ValueError("output directory contains an unsafe character")
+    base = _resolve_base_dir(base_dir)
     resolved = Path(raw).expanduser().resolve()
     if resolved.exists() and not resolved.is_dir():
         raise ValueError("output directory must be a directory")
-    allowed_roots = _allowed_roots()
-    if not any(resolved.is_relative_to(root) for root in allowed_roots):
-        raise ValueError("output directory must stay inside the working tree or temp roots")
+    if not resolved.is_relative_to(base):
+        raise ValueError("output directory must stay inside the configured base directory")
     return resolved
 
 
@@ -46,9 +50,10 @@ def default_output_dir() -> Path:
     return resolve_output_dir(Path.cwd() / DEFAULT_OUTPUT_RELATIVE)
 
 
-def _allowed_roots() -> list[Path]:
-    roots = [Path.cwd().resolve(), Path("/tmp").resolve()]
-    tmp_env = Path("/var/tmp")
-    if tmp_env.exists():
-        roots.append(tmp_env.resolve())
-    return roots
+def _resolve_base_dir(base_dir: Path | str | None) -> Path:
+    raw = str(base_dir if base_dir is not None else Path.cwd()).strip()
+    if not raw:
+        raise ValueError("base directory must not be empty")
+    if any(marker in raw for marker in _UNSAFE_MARKERS):
+        raise ValueError("base directory contains an unsafe character")
+    return Path(raw).expanduser().resolve()
