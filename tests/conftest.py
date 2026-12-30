@@ -16,9 +16,17 @@ from job_engine.db.memory import InMemoryJobRepository
 from job_engine.db.telemetry_memory import InMemoryTelemetryRepository
 from job_engine.domain.models import CandidateFilterProfile
 from job_engine.filters.engine import HardFilterEngine
+from job_engine.ops.runtime import reset_ops_runtime
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 FROZEN_NOW = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _reset_ops_runtime() -> Iterator[None]:
+    reset_ops_runtime()
+    yield
+    reset_ops_runtime()
 
 
 @pytest.fixture
