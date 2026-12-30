@@ -1,14 +1,14 @@
 # Job Search AI Engine
 
-End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
+End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, company research, and a durable daily pipeline. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 7 — stateless MCP server, client, Streamable HTTP and stdio transports, and scoped bearer auth. Modules 0–6 remain unchanged.
+**Current status:** Module 8 — durable state-graph orchestration, persistent checkpointing, crash/resume idempotency, and a human-in-the-loop daily pipeline. Modules 0–7 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–7 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, and expose that search through a stateless MCP server.
+- Generated CV lines must cite a real experience. Modules 0–8 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, expose that search through a stateless MCP server, and resume the daily pipeline without repeating completed LLM spend.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -83,8 +83,15 @@ flowchart LR
         CLIENT[MCP client + inspect]
     end
 
-    subgraph Later["Modules 8–13"]
-        ORC[M8 Orchestration]
+    subgraph M8["Module 8 — Durable orchestration"]
+        GRAPH[Typed StateGraph]
+        CKPT[(workflow checkpoints)]
+        QUEUE[Task queue]
+        DAILY[Daily pipeline]
+        HITL[Human approval interrupt]
+    end
+
+    subgraph Later["Modules 9–13"]
         MM[M9 Multimodal / voice]
         SEC[M10 Security]
         PROD[M11 Production]
@@ -122,15 +129,20 @@ flowchart LR
     MCP --> STDIO
     AUTH --> MCP
     CLIENT --> MCP
-    MCP --> ORC
+    MCP --> DAILY
+    GRAPH --> DAILY
+    CKPT --> DAILY
+    QUEUE --> DAILY
+    DAILY --> HITL
+    HITL --> UI
     MM -.-> EXT
-    SEC -.-> ORC
+    SEC -.-> DAILY
     PROD -.-> API
     FT -.-> RERANK
     PORT -.-> API
 ```
 
-Modules 0–7 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, and the stateless MCP surface.
+Modules 0–8 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, the stateless MCP surface, and durable daily-run checkpoints.
 
 ## Module 0 capabilities
 
@@ -214,6 +226,18 @@ Modules 0–7 are the implemented slice. Later modules consume the same `JobPost
 - Bearer auth with `hmac.compare_digest`, `read` vs `draft` scopes, and local-only open mode when `MCP_AUTH_TOKEN` is unset
 - `mcp-inspect` client session that lists tools and resources, runs `search_jobs`, and reads `job://postings`
 
+## Module 8 capabilities
+
+- Typed `DailyWorkflowState` and in-repo `StateGraph` with explicit edges and conditional approval routing
+- Persistent `Checkpointer` keyed by `(run_id, step_key)` for node-level and per-item idempotency
+- Postgres migration for `workflow_runs`, `workflow_step_checkpoints`, and `workflow_tasks`, plus in-memory and file checkpointers for offline CI and CLI dry-runs
+- Bounded exponential backoff for transient step failures and a `TaskQueue` dispatch abstraction
+- Daily graph: ingest → hard filter → extract cards → rank/dedup → research subagent → application subagent → human approval gate → finalize
+- Durable interrupt: the run stays `awaiting_approval` until every generated application is `approved` or `rejected`, and nothing is sent
+- Crash/resume: succeeded checkpoints skip completed work with zero extra LLM tokens or spend
+- `POST /workflows/daily/start`, `GET /workflows/{run_id}`, `POST /workflows/{run_id}/resume`
+- `run-daily` (`--run-id`, `--crash-after-node`, `--crash-after-research-items`) and `resume-daily --run-id`
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -256,6 +280,7 @@ python -m job_engine eval-retrieval --format markdown
 python -m job_engine eval-faithfulness --format markdown
 python -m job_engine eval-trajectories --format markdown
 python -m job_engine mcp-inspect --format markdown
+python -m job_engine run-daily --dry-run --run-id daily-demo --top-k 2
 ```
 
 ### Live board ingestion
@@ -298,6 +323,9 @@ python -m job_engine serve
 - `POST /research/{company_name}` with optional `mode`, `max_steps`, and `max_cost_usd`
 - `GET /research/{company_name}`
 - `POST /mcp` (stateless MCP JSON-RPC, protocol `2026-07-28`)
+- `POST /workflows/daily/start` with optional `run_id`, `mode`, and `top_k`
+- `GET /workflows/{run_id}`
+- `POST /workflows/{run_id}/resume` with optional `approvals`
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -483,6 +511,18 @@ stdio assistant configuration:
 
 Leave `MCP_AUTH_TOKEN` empty only for local localhost testing. Set `MCP_AUTH_SCOPES=read` to hide draft generation from an assistant.
 
+### Daily orchestration (Module 8 done-when criterion)
+
+Offline fixture mode needs no API keys. Dry-run checkpoints live under `.job_engine/daily` so a crash can resume in a new process:
+
+```bash
+python -m job_engine run-daily --dry-run --run-id daily-demo --top-k 2
+python -m job_engine run-daily --dry-run --run-id daily-crash --top-k 2 --crash-after-research-items 1
+python -m job_engine resume-daily --dry-run --run-id daily-crash
+```
+
+A fixture run with `top_k=2` performs 21 LLM calls and spends `0.0047593000` USD before pausing at `awaiting_approval`. Crashing after the first researched company records 13 calls and `0.0029099000` USD. Resume finishes the remaining company and drafts, still totaling 21 calls and the same spend. Human approve/reject decisions plus a second resume reach `completed` with **zero** extra LLM calls. The pipeline never sends an application.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -494,8 +534,8 @@ Leave `MCP_AUTH_TOKEN` empty only for local localhost testing. Set `MCP_AUTH_SCO
 | #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
 | #5 | RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations, faithfulness evals, and approval UI |
 | #6 | Tools and agents | Company-research agent with step/cost limits and citations |
-| **#7** | MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
-| #8 | Orchestration | Durable daily flow that pauses for human approval |
+| #7 | MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
+| **#8** | Orchestration | Durable daily flow that pauses for human approval and resumes without repeating LLM spend |
 | #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
 | #10 | Security and privacy | Prompt-injection battery; no send/leak/CV tampering |
 | #11 | Production | OpenTelemetry, dashboards, deploy, continuous evals |
@@ -518,13 +558,14 @@ src/job_engine/
   applications/ grounded package generation and human approval workflow
   agents/     typed tools, research sources, and the framework-free agent loop
   mcp/        stateless MCP protocol, server, client, transports, and auth
+  orchestration/ durable state graph, checkpointer, queue, and daily pipeline
   ui/         minimal approval dashboard
-  db/         migrations, job, telemetry, job-card, chunk, application, and research repositories
+  db/         migrations, job, telemetry, job-card, chunk, application, research, and workflow stores
   api/        FastAPI app
 data/evals/   60-item golden job-posting dataset and retrieval benchmark
 data/profile/ sample experience knowledge base
 data/research/ offline company-research fixtures
-tests/        fixtures and Module 0–7 suites
+tests/        fixtures and Module 0–8 suites
 docs/adr/     architecture decisions
 ```
 
