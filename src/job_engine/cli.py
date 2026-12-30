@@ -1,4 +1,4 @@
-"""CLI entrypoint for ingestion, extraction, evals, search, research, and the API server."""
+"""CLI entrypoint for ingestion, extraction, evals, search, research, MCP, and the API."""
 
 from __future__ import annotations
 
@@ -51,6 +51,9 @@ from job_engine.llm.benchmark import (
 from job_engine.llm.client import InstrumentedLLMClient
 from job_engine.llm.factory import build_llm_client
 from job_engine.logging import configure_logging
+from job_engine.mcp.inspect import inspect_http, inspect_in_process, render_inspect_summary
+from job_engine.mcp.runtime import build_mcp_runtime
+from job_engine.mcp.transport import serve_stdio
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.search.factory import build_embedding_provider, build_search_index
 from job_engine.search.models import RetrievalMode
@@ -60,7 +63,7 @@ from job_engine.search.service import SearchService
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="job-engine",
-        description="Job Search AI Engine — Modules 0-6 CLI",
+        description="Job Search AI Engine — Modules 0-7 CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -305,6 +308,46 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-gate",
         action="store_true",
         help="Print the report without failing on trajectory regressions",
+    )
+
+    mcp_serve = sub.add_parser("mcp-serve", help="Start the stateless MCP server")
+    mcp_serve.add_argument(
+        "--transport",
+        choices=("http", "stdio"),
+        default="http",
+        help="http mounts Streamable HTTP on FastAPI; stdio uses newline-delimited JSON-RPC",
+    )
+    mcp_serve.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use in-memory repositories even if DATABASE_URL is set",
+    )
+    mcp_serve.add_argument(
+        "--seed-fixtures",
+        action="store_true",
+        help="Ingest fixture postings before serving MCP requests",
+    )
+
+    mcp_inspect = sub.add_parser(
+        "mcp-inspect",
+        help="Run an end-to-end MCP client session and print a summary",
+    )
+    mcp_inspect.add_argument(
+        "--url",
+        default=None,
+        help="Optional Streamable HTTP base URL such as http://127.0.0.1:8000",
+    )
+    mcp_inspect.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=True,
+        help="Inspect an in-process fixture server when --url is omitted",
+    )
+    mcp_inspect.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="Summary format written to stdout",
     )
     return parser
 
@@ -611,6 +654,42 @@ async def run_eval_trajectories(args: argparse.Namespace) -> int:
     return 0 if result.gate_passed else 1
 
 
+async def run_mcp_serve(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    if args.transport == "http":
+        from job_engine.api.app import run
+
+        run()
+        return 0
+    runtime = await build_mcp_runtime(
+        settings,
+        dry_run=args.dry_run or not settings.database_url,
+        seed_fixtures=args.seed_fixtures or args.dry_run or not settings.database_url,
+    )
+    try:
+        await serve_stdio(runtime, settings)
+        return 0
+    finally:
+        await runtime.aclose()
+
+
+async def run_mcp_inspect(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    token = settings.mcp_auth_token
+    if args.url:
+        report = await inspect_http(settings, base_url=args.url, token=token)
+    else:
+        report = await inspect_in_process(settings, dry_run=True, token=token)
+    if args.format == "json":
+        print(json.dumps(report, indent=2, default=str))
+    else:
+        print(render_inspect_summary(report))
+    tools = report.get("tools") or []
+    return 0 if "search_jobs" in tools and report.get("search_error") is False else 1
+
+
 async def run_eval_faithfulness(args: argparse.Namespace) -> int:
     result = await run_faithfulness_eval()
     if args.format == "json":
@@ -646,6 +725,10 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(asyncio.run(run_research_company(args)))
     if args.command == "eval-trajectories":
         raise SystemExit(asyncio.run(run_eval_trajectories(args)))
+    if args.command == "mcp-serve":
+        raise SystemExit(asyncio.run(run_mcp_serve(args)))
+    if args.command == "mcp-inspect":
+        raise SystemExit(asyncio.run(run_mcp_inspect(args)))
     raise SystemExit(asyncio.run(run_ingest(args)))
 
 
@@ -687,6 +770,16 @@ def research_main(argv: list[str] | None = None) -> None:
 def trajectories_main(argv: list[str] | None = None) -> None:
     """Console script entrypoint for `eval-trajectories`."""
     main(["eval-trajectories", *(argv or [])])
+
+
+def mcp_serve_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `mcp-serve`."""
+    main(["mcp-serve", *(argv or [])])
+
+
+def mcp_inspect_main(argv: list[str] | None = None) -> None:
+    """Console script entrypoint for `mcp-inspect`."""
+    main(["mcp-inspect", *(argv or [])])
 
 
 if __name__ == "__main__":

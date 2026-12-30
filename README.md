@@ -2,13 +2,13 @@
 
 End-to-end AI engineering system that automates job discovery, structured extraction, hybrid ranking, grounded CV tailoring, and company research. The repository is built module by module so each pull request adds one production-quality capability.
 
-**Current status:** Module 6 — framework-free company research agent, tool guardrails, and trajectory evals. Modules 0–5 remain unchanged.
+**Current status:** Module 7 — stateless MCP server, client, Streamable HTTP and stdio transports, and scoped bearer auth. Modules 0–6 remain unchanged.
 
 ## Design rules
 
 - LinkedIn is never scraped. Only job-alert emails from the owner's mailbox are parsed.
 - Final applications stay human-approved.
-- Generated CV lines must cite a real experience. Modules 0–6 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, and research companies with cited public sources.
+- Generated CV lines must cite a real experience. Modules 0–7 store postings, measure model calls, extract only stated facts, fail CI when a prompt regresses, rank jobs against the owner profile, draft cited applications that stay pending until a human decides, research companies with cited public sources, and expose that search through a stateless MCP server.
 - Deterministic rules run in code before any LLM call.
 
 ## Architecture
@@ -75,8 +75,15 @@ flowchart LR
         REPORT[(company_research_reports)]
     end
 
-    subgraph Later["Modules 7–13"]
-        MCP[M7 MCP server]
+    subgraph M7["Module 7 — Stateless MCP"]
+        MCP[MCP server 2026-07-28]
+        HTTP[POST /mcp]
+        STDIO[stdio transport]
+        AUTH[Bearer read/draft scopes]
+        CLIENT[MCP client + inspect]
+    end
+
+    subgraph Later["Modules 8–13"]
         ORC[M8 Orchestration]
         MM[M9 Multimodal / voice]
         SEC[M10 Security]
@@ -110,8 +117,12 @@ flowchart LR
     GEN --> UI
     FAITH --> TOOLS --> AGT --> GUARD --> REPORT
     AGT --> TRAJ
-    REPORT --> ORC
-    MCP -.-> DB
+    REPORT --> MCP
+    MCP --> HTTP
+    MCP --> STDIO
+    AUTH --> MCP
+    CLIENT --> MCP
+    MCP --> ORC
     MM -.-> EXT
     SEC -.-> ORC
     PROD -.-> API
@@ -119,7 +130,7 @@ flowchart LR
     PORT -.-> API
 ```
 
-Modules 0–6 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, and cited company-research reports.
+Modules 0–7 are the implemented slice. Later modules consume the same `JobPosting` records, `JobCard` extracts, Postgres store, instrumented LLM client, eval gate, ranked search results, pending-review application packages, cited company-research reports, and the stateless MCP surface.
 
 ## Module 0 capabilities
 
@@ -193,6 +204,16 @@ Modules 0–6 are the implemented slice. Later modules consume the same `JobPost
 - Validated `CompanyResearchReport` with citations, `missing_information`, trajectory, and stop reason
 - `company_research_reports` persistence, `POST/GET /research/{company_name}`, `research-company`, and `eval-trajectories`
 
+## Module 7 capabilities
+
+- Stateless MCP core for protocol `2026-07-28`: every JSON-RPC request carries its own protocol metadata and auth context
+- `server/discover`, compatibility `initialize` / `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, and `resources/read`
+- Tools for ranked job search, JobCards, application packages, cited company research, and draft-only application generation
+- Resources `job://postings`, `job://cards/{job_id}`, `job://applications`, and `job://research/{company}`
+- Streamable HTTP at `POST /mcp` and stdio via `mcp-serve --transport stdio`
+- Bearer auth with `hmac.compare_digest`, `read` vs `draft` scopes, and local-only open mode when `MCP_AUTH_TOKEN` is unset
+- `mcp-inspect` client session that lists tools and resources, runs `search_jobs`, and reads `job://postings`
+
 ## Quickstart with Docker Compose
 
 ```bash
@@ -234,6 +255,7 @@ python -m job_engine run-evals --mode offline --prompt-version job_extraction/v2
 python -m job_engine eval-retrieval --format markdown
 python -m job_engine eval-faithfulness --format markdown
 python -m job_engine eval-trajectories --format markdown
+python -m job_engine mcp-inspect --format markdown
 ```
 
 ### Live board ingestion
@@ -275,6 +297,7 @@ python -m job_engine serve
 - `POST /applications/{application_id}/decision` with `approve` or `reject`
 - `POST /research/{company_name}` with optional `mode`, `max_steps`, and `max_cost_usd`
 - `GET /research/{company_name}`
+- `POST /mcp` (stateless MCP JSON-RPC, protocol `2026-07-28`)
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -419,6 +442,47 @@ The agent stops within `max_steps` and `max_cost_usd`, cites every factual claim
 | tight_step_budget | Andes Labs | max_steps_reached |
 | tight_cost_budget | Andes Labs | max_cost_reached |
 
+### MCP job search (Module 7 done-when criterion)
+
+Start the API, then query it from the inspect client or a compatible assistant:
+
+```bash
+python -m job_engine serve
+python -m job_engine mcp-inspect --url http://127.0.0.1:8000 --format markdown
+python -m job_engine mcp-serve --transport stdio --dry-run --seed-fixtures
+```
+
+HTTP assistant configuration:
+
+```json
+{
+  "mcpServers": {
+    "job-search": {
+      "url": "http://127.0.0.1:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MCP_AUTH_TOKEN}",
+        "MCP-Protocol-Version": "2026-07-28"
+      }
+    }
+  }
+}
+```
+
+stdio assistant configuration:
+
+```json
+{
+  "mcpServers": {
+    "job-search": {
+      "command": "python",
+      "args": ["-m", "job_engine", "mcp-serve", "--transport", "stdio", "--dry-run", "--seed-fixtures"]
+    }
+  }
+}
+```
+
+Leave `MCP_AUTH_TOKEN` empty only for local localhost testing. Set `MCP_AUTH_SCOPES=read` to hide draft generation from an assistant.
+
 ## PR roadmap
 
 | PR | Module | Outcome |
@@ -429,8 +493,8 @@ The agent stops within `max_steps` and `max_cost_usd`, cites every factual claim
 | #3 | Evaluations | Hand-labeled set and CI evals so a worse prompt fails the build |
 | #4 | Embeddings and search | pgvector ranking, hybrid search, near-duplicate detection |
 | #5 | RAG and context engineering | Grounded CV, cover letter, and outreach drafts with citations, faithfulness evals, and approval UI |
-| **#6** | Tools and agents | Company-research agent with step/cost limits and citations |
-| #7 | MCP | MCP server exposing jobs, cards, and applications |
+| #6 | Tools and agents | Company-research agent with step/cost limits and citations |
+| **#7** | MCP | Stateless MCP server exposing jobs, cards, applications, and cited research |
 | #8 | Orchestration | Durable daily flow that pauses for human approval |
 | #9 | Multimodal and voice | PDF/image posting reader and voice interview simulator |
 | #10 | Security and privacy | Prompt-injection battery; no send/leak/CV tampering |
@@ -453,13 +517,14 @@ src/job_engine/
   rag/        experience KB, chunking, query rewrite, and context compaction
   applications/ grounded package generation and human approval workflow
   agents/     typed tools, research sources, and the framework-free agent loop
+  mcp/        stateless MCP protocol, server, client, transports, and auth
   ui/         minimal approval dashboard
   db/         migrations, job, telemetry, job-card, chunk, application, and research repositories
   api/        FastAPI app
 data/evals/   60-item golden job-posting dataset and retrieval benchmark
 data/profile/ sample experience knowledge base
 data/research/ offline company-research fixtures
-tests/        fixtures and Module 0–6 suites
+tests/        fixtures and Module 0–7 suites
 docs/adr/     architecture decisions
 ```
 
