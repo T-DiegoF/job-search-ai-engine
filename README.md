@@ -28,7 +28,18 @@ python -m job_engine demo --format markdown
 python -m job_engine serve
 ```
 
-Open http://127.0.0.1:8000/ui and click **Load Fictional Demo**. The seed path is also `POST /demo/seed`. Every company posting in that workspace is synthetic.
+Open http://127.0.0.1:8000/ui and click **Load Fictional Demo**. The seed path is also `POST /demo/seed`. Every company posting in that workspace is synthetic. Visiting `/` redirects to `/ui`.
+
+## Deploy to Vercel (Free)
+
+The FastAPI API and `/ui` dashboard deploy together as one Vercel Python function. The fictional demo needs no API keys.
+
+1. Import this repository at [vercel.com/new](https://vercel.com/new).
+2. Keep the FastAPI framework preset. Vercel loads `api/index.py` (`tool.vercel.entrypoint = "api.index:app"`).
+3. Deploy, then open the project URL. `GET /` redirects to `/ui`.
+4. Click **Load Fictional Demo** or `POST /demo/seed`. With `DATABASE_URL` unset, stores stay in memory and the function never writes to the read-only checkout.
+
+Optional persistence: create a free [Neon](https://neon.tech) Postgres database and set `DATABASE_URL` in the Vercel project environment variables, including `sslmode=require` on the connection string. In-memory mode is enough for recruiter demos.
 
 ## Measured system scorecard
 
@@ -500,6 +511,7 @@ python -m job_engine serve
 - `GET /feedback/summary`
 - `GET /jobs/{job_id}/confidence`
 - `POST /demo/seed`
+- `GET /` (redirects to `/ui`)
 - `GET /ui`
 
 ### LLM benchmark (Module 1 done-when criterion)
@@ -815,6 +827,8 @@ The distilled int8 classifier matches reject-recall, costs `$0.00` per 1,000 pos
 ## Repository layout
 
 ```text
+api/index.py  Vercel FastAPI entrypoint
+vercel.json   FastAPI framework preset and Python function bundle
 src/job_engine/
   domain/     unified models and normalization
   ingest/     connectors, email parser, pipeline

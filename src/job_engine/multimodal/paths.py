@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from job_engine.multimodal.errors import UnsafePathError
+from job_engine.paths import resolve_repo_path
 
 SAFE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _UNSAFE_MARKERS = ("\x00",)
@@ -56,10 +57,7 @@ def confined_file(base_dir: Path, relative_path: str) -> Path:
 
 def default_fixture_dir() -> Path:
     """Return the repository multimodal fixture directory."""
-    cwd_candidate = Path.cwd() / "data" / "fixtures" / "multimodal"
-    if cwd_candidate.is_dir():
-        return cwd_candidate.resolve()
-    return Path(__file__).resolve().parents[3] / "data" / "fixtures" / "multimodal"
+    return resolve_repo_path(Path("data") / "fixtures" / "multimodal")
 
 
 def allowed_cli_roots() -> list[Path]:

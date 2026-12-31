@@ -37,6 +37,7 @@ dist/
 # Runtime data
 data/email_alerts/
 .job_engine/
+.vercel/
 *.log
 
 # Docker

@@ -55,6 +55,9 @@ prepare-finetune-data = "job_engine.cli:prepare_finetune_main"
 eval-finetune = "job_engine.cli:eval_finetune_main"
 demo = "job_engine.cli:demo_main"
 
+[tool.vercel]
+entrypoint = "api.index:app"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

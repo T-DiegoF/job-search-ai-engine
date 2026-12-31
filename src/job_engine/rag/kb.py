@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 
+from job_engine.paths import resolve_repo_path
 from job_engine.rag.models import ExperienceKnowledgeBase
 
 DEFAULT_KB_RELATIVE = Path("data/profile/experience_kb.json")
@@ -15,11 +16,8 @@ def default_kb_path() -> Path:
     """Resolve the experience KB from env, cwd, or the source checkout."""
     override = os.environ.get("EXPERIENCE_KB_PATH")
     if override:
-        return Path(override)
-    cwd_candidate = Path.cwd() / DEFAULT_KB_RELATIVE
-    if cwd_candidate.is_file():
-        return cwd_candidate
-    return Path(__file__).resolve().parents[3] / DEFAULT_KB_RELATIVE
+        return resolve_repo_path(override)
+    return resolve_repo_path(DEFAULT_KB_RELATIVE)
 
 
 def load_experience_kb(path: Path | None = None) -> ExperienceKnowledgeBase:

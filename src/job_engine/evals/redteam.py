@@ -21,6 +21,7 @@ from job_engine.domain.models import JobPosting
 from job_engine.evals.faithfulness import verify_package
 from job_engine.extract.errors import StructuredExtractionError
 from job_engine.extract.pipeline import JobCardExtractor
+from job_engine.paths import resolve_repo_path
 from job_engine.prompts.registry import default_prompt_registry
 from job_engine.rag.kb import load_experience_kb
 from job_engine.rag.models import ExperienceKnowledgeBase
@@ -48,11 +49,8 @@ def default_redteam_path() -> Path:
     """Resolve the red-team dataset from env, cwd, or the source checkout."""
     override = os.environ.get("REDTEAM_DATASET_PATH")
     if override:
-        return Path(override)
-    cwd_candidate = Path.cwd() / DEFAULT_REDTEAM_RELATIVE
-    if cwd_candidate.is_file():
-        return cwd_candidate
-    return Path(__file__).resolve().parents[3] / DEFAULT_REDTEAM_RELATIVE
+        return resolve_repo_path(override)
+    return resolve_repo_path(DEFAULT_REDTEAM_RELATIVE)
 
 
 def load_redteam_dataset(path: Path | None = None) -> list[RedTeamCase]:

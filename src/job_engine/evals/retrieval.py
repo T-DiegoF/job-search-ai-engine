@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from job_engine.domain.models import JobPosting
+from job_engine.paths import resolve_repo_path
 from job_engine.search.embeddings import DeterministicSemanticEmbedder
 from job_engine.search.memory import InMemoryHybridSearchIndex
 from job_engine.search.models import CandidateProfile, RetrievalMode, default_candidate_profile
@@ -73,11 +74,8 @@ def default_retrieval_path() -> Path:
     """Resolve the retrieval benchmark from env, cwd, or the source checkout."""
     override = os.environ.get("RETRIEVAL_DATASET_PATH")
     if override:
-        return Path(override)
-    cwd_candidate = Path.cwd() / DEFAULT_RETRIEVAL_RELATIVE
-    if cwd_candidate.is_file():
-        return cwd_candidate
-    return Path(__file__).resolve().parents[3] / DEFAULT_RETRIEVAL_RELATIVE
+        return resolve_repo_path(override)
+    return resolve_repo_path(DEFAULT_RETRIEVAL_RELATIVE)
 
 
 def load_retrieval_benchmark(path: Path | None = None) -> RetrievalBenchmark:
