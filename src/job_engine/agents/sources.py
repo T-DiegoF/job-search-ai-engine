@@ -24,6 +24,7 @@ from job_engine.agents.urls import (
     unique_public_urls,
 )
 from job_engine.logging import get_logger
+from job_engine.paths import resolve_repo_path
 
 logger = get_logger(__name__)
 
@@ -56,11 +57,8 @@ def default_fixture_path() -> Path:
     """Resolve the research fixture catalog from env, cwd, or the source checkout."""
     override = os.environ.get("RESEARCH_FIXTURES_PATH")
     if override:
-        return Path(override)
-    cwd_candidate = Path.cwd() / DEFAULT_FIXTURE_RELATIVE
-    if cwd_candidate.is_file():
-        return cwd_candidate
-    return Path(__file__).resolve().parents[3] / DEFAULT_FIXTURE_RELATIVE
+        return resolve_repo_path(override)
+    return resolve_repo_path(DEFAULT_FIXTURE_RELATIVE)
 
 
 def load_fixture_catalog(path: Path | None = None) -> FixtureCatalog:

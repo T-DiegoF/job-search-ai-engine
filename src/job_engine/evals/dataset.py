@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from job_engine.evals.models import GoldenExample
+from job_engine.paths import resolve_repo_path
 
 DEFAULT_DATASET_RELATIVE = Path("data/evals/golden_job_postings.jsonl")
 EXPECTED_DATASET_SIZE = 60
@@ -16,12 +17,8 @@ def default_dataset_path() -> Path:
     """Resolve the golden dataset from env, cwd, or the source checkout."""
     override = os.environ.get("EVALS_DATASET_PATH")
     if override:
-        return Path(override)
-    cwd_candidate = Path.cwd() / DEFAULT_DATASET_RELATIVE
-    if cwd_candidate.is_file():
-        return cwd_candidate
-    source_candidate = Path(__file__).resolve().parents[3] / DEFAULT_DATASET_RELATIVE
-    return source_candidate
+        return resolve_repo_path(override)
+    return resolve_repo_path(DEFAULT_DATASET_RELATIVE)
 
 
 def load_golden_dataset(path: Path | None = None) -> list[GoldenExample]:

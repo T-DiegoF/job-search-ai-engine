@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from job_engine.agents.factory import build_research_client
@@ -435,6 +435,10 @@ def create_app(
         ),
         lifespan=lifespan,
     )
+
+    @app.get("/", include_in_schema=False)
+    async def root() -> RedirectResponse:
+        return RedirectResponse(url="/ui", status_code=307)
 
     @app.get("/health", response_model=HealthResponse)
     async def health() -> HealthResponse:

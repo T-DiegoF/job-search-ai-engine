@@ -9,6 +9,8 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from job_engine.paths import resolve_repo_path
+
 
 def _split_csv(value: str | list[str]) -> list[str]:
     if isinstance(value, list):
@@ -131,6 +133,19 @@ class Settings(BaseSettings):
         if value == "" or value is None:
             return None
         return value
+
+    @field_validator(
+        "email_alerts_dir",
+        "fixtures_dir",
+        "daily_state_dir",
+        "multimodal_fixtures_dir",
+        mode="after",
+    )
+    @classmethod
+    def resolve_relative_runtime_dirs(cls, value: Path) -> Path:
+        if value.is_absolute():
+            return value
+        return resolve_repo_path(value)
 
 
 @lru_cache(maxsize=1)
